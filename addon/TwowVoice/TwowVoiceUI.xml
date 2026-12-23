@@ -1,0 +1,33 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.blizzard.com/wow/ui/ ..\FrameXML\UI.xsd">
+    <Script file="TwowVoiceUI.lua"/>
+    <Frame name="TwowVoiceFrame" parent="UIParent" hidden="true">
+        <Size x="640" y="530"/>
+        <Anchors>
+            <Anchor point="CENTER" relativeTo="UIParent" relativePoint="CENTER" x="0" y="0"/>
+        </Anchors>
+        <Backdrop bgFile="Interface\DialogFrame\UI-DialogBox-Background" edgeFile="Interface\Tooltips\UI-Tooltip-Border" tile="true">
+            <EdgeSize val="16"/>
+            <TileSize val="16"/>
+            <BackgroundInsets left="4" right="4" top="4" bottom="4"/>
+        </Backdrop>
+        <Layers>
+            <Layer level="ARTWORK">
+                <FontString name="TwowVoiceFrameTitle" inherits="GameFontNormalLarge" text="Twow Voice">
+                    <Anchors>
+                        <Anchor point="TOPLEFT" relativeTo="TwowVoiceFrame" relativePoint="TOPLEFT" x="24" y="-18"/>
+                    </Anchors>
+                </FontString>
+            </Layer>
+        </Layers>
+        <Frames>
+            <Frame name="TwowVoiceContent" parent="TwowVoiceFrame">
+                <Size x="616" y="476"/>
+                <Anchors>
+                    <Anchor point="TOPLEFT" relativeTo="TwowVoiceFrame" relativePoint="TOPLEFT" x="12" y="-44"/>
+                </Anchors>
+            </Frame>
+        </Frames>
+    </Frame>
+</Ui>

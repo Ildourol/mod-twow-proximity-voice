@@ -1,0 +1,247 @@
+###################################################################################################
+# mod-twow-proximity-voice configuration
+# Server-authoritative proximity voice audience, ticket minting, and relay control.
+# Target: Turtle WoW 1.18.1 (build 7272) on Ildourol/core (vMaNGOS)
+#
+# Operating modes:
+#   ProximityVoice.Enabled = 0
+#       Module off: no DB preflight, no relay/embedded relay/ticket-exchange
+#       sockets, no voice worker threads (~0% CPU).
+#   ProximityVoice.EmbeddedRelay = 0  (Option A — external relay)
+#       Standalone twow-voice-relay process controlled over authenticated
+#       loopback/private TCP by RelayControlClient (requires
+#       TWOW_VOICE_CONTROL_SECRET). Media is relayed by the external binary.
+#   ProximityVoice.EmbeddedRelay = 1  (Option B — single-process embedded relay)
+#       Self-contained embedded UDP relay inside mangosd; zero extra binary,
+#       no RelayControlClient TCP, no TWOW_VOICE_CONTROL_SECRET. Intended for
+#       single-process Linux / Windows 11 deployments.
+#
+# Copy this file to <configDir>/modules/mod-twow-proximity-voice.conf and review
+# every value before enabling. Secrets MUST stay in environment variables; never
+# place a literal secret in this file, logs, or SQL.
+###################################################################################################
+
+[worldserver]
+
+###################################################################################################
+# 1. MODULE OWNERSHIP AND SERVER POLICY
+###################################################################################################
+
+# ProximityVoice.Enabled
+#     Description: Master switch for proximity voice routing, tickets, and relay
+#                  control. 0 = disabled (commands report disabled; no routes).
+#     Default:     1
+ProximityVoice.Enabled = 1
+
+# ProximityVoice.MaxRangeYards
+#     Description: Server-authoritative 3D center distance cap for proximity
+#                  audio. Hard-capped at 40.0 yards by the module.
+#     Default:     40.0
+ProximityVoice.MaxRangeYards = 40.0
+
+# ProximityVoice.WorldChatAudio
+#     Description: Reserved policy flag for World scope audio. Must remain 0;
+#                  world chat audio is off by default and fail-closed.
+#     Default:     0
+ProximityVoice.WorldChatAudio = 0
+
+# ProximityVoice.DefaultAudience
+#     Description: Default audience filter for accounts without a saved row:
+#                  everyone | faction | party | raid | guild | friends | off
+#     Default:     everyone
+ProximityVoice.DefaultAudience = everyone
+
+# ProximityVoice.SpeakingIndicatorsEnabled
+#     Description: Emit low-rate V1|TALKER|<routeIdHex16>|0x<guidHex16>|<safeName>
+#                  addon metadata once when a human speaker's route enters a
+#                  listener's spatial audience (never per utterance or per tick).
+#                  0 = disabled (existing V1|TALKER state is cleared on reload).
+#     Default:     1
+ProximityVoice.SpeakingIndicatorsEnabled = 1
+
+###################################################################################################
+# 2. RELAY CONTROL PLANE
+###################################################################################################
+
+# ProximityVoice.RelayControlHost
+#     Description: Relay control-plane TCP host. Loopback is enforced unless
+#                  RelayControlAllowRemote=1 is explicitly set and an operator
+#                  provides a private tunnel/mTLS proxy.
+#     Default:     127.0.0.1
+ProximityVoice.RelayControlHost = 127.0.0.1
+
+# ProximityVoice.RelayControlPort
+#     Description: Relay control-plane TCP port (1-65535).
+#     Default:     9443
+ProximityVoice.RelayControlPort = 9443
+
+# ProximityVoice.RelayControlSecret
+#     Description: Environment variable reference for the HMAC-SHA256 control
+#                  secret. Only env:VAR syntax is accepted; literal secrets are
+#                  rejected. The referenced value must be 32..4096 bytes
+#                  (matching RelayConfig::Validate).
+#     Default:     env:TWOW_VOICE_CONTROL_SECRET
+ProximityVoice.RelayControlSecret = env:TWOW_VOICE_CONTROL_SECRET
+
+# ProximityVoice.RelayControlAllowRemote
+#     Description: Permit a non-loopback RelayControlHost. Keep 0 unless the
+#                  control link is protected by a private network/mTLS proxy.
+#     Default:     0
+ProximityVoice.RelayControlAllowRemote = 0
+
+# ProximityVoice.RelayMediaHost
+#     Description: Relay UDP media host embedded in opaque V1|TCAP ticket claim
+#                  metadata delivered to the client bridge/host. Defaults to
+#                  RelayControlHost when omitted.
+#     Default:     127.0.0.1
+ProximityVoice.RelayMediaHost = 127.0.0.1
+
+# ProximityVoice.RelayMediaPort
+#     Description: Relay UDP media port embedded in V1|TCAP claim metadata
+#                  (1-65535; matches relay --media-bind default 3725) when
+#                  EmbeddedRelay=0 (Option A). When EmbeddedRelay=1 (Option B),
+#                  EmbeddedMediaBindPort is used as the advertised media port.
+#     Default:     3725
+ProximityVoice.RelayMediaPort = 3725
+
+###################################################################################################
+# 2b. EMBEDDED RELAY — OPTION B (SELF-CONTAINED SINGLE-PROCESS MODE)
+###################################################################################################
+
+# ProximityVoice.EmbeddedRelay
+#     Description: 0 = Option A — external standalone twow-voice-relay via the
+#                      RelayControl* TCP control plane above.
+#                  1 = Option B — EmbeddedRelayServer inside mangosd (default):
+#                      one dedicated worker thread + one UDP media socket bound to
+#                      EmbeddedMediaBindHost:EmbeddedMediaBindPort; no extra
+#                      binary, no RelayControlClient TCP, and no
+#                      TWOW_VOICE_CONTROL_SECRET required. Intended for
+#                      single-process Linux / Windows 11 deployments.
+#                  When Enabled=0 neither mode opens sockets or threads.
+#     Default:     1
+ProximityVoice.EmbeddedRelay = 1
+
+# ProximityVoice.EmbeddedMediaBindHost
+#     Description: UDP media listen host when EmbeddedRelay=1 (Option B).
+#                  0.0.0.0 listens on all interfaces; 127.0.0.1 restricts to
+#                  loopback. RelayMediaHost remains the host advertised in
+#                  V1|TCAP claim metadata. Only used when EmbeddedRelay=1.
+#     Default:     0.0.0.0
+ProximityVoice.EmbeddedMediaBindHost = 0.0.0.0
+
+# ProximityVoice.EmbeddedMediaBindPort
+#     Description: UDP media listen port when EmbeddedRelay=1 (Option B)
+#                  (1-65535). The embedded relay carries the same authenticated
+#                  wire format as twow-voice-relay: 36-byte RelayMediaHeader ||
+#                  opaque ciphertext || 32-byte HMAC-SHA256 routing tag.
+#     Default:     9442
+ProximityVoice.EmbeddedMediaBindPort = 9442
+
+# ProximityVoice.EmbeddedMaxFanout
+#     Description: Maximum audience fanout entries accepted per speaker route
+#                  by the embedded relay (clamped 1-64). Aligned with
+#                  MaxAudiencePerSpeaker and the standalone relay default.
+#     Default:     64
+ProximityVoice.EmbeddedMaxFanout = 64
+
+# ProximityVoice.EmbeddedAllowCrossInstance
+#     Description: 0 = strict same-instanceScope isolation (default): routes
+#                      and audience entries may never cross instanceScope.
+#                  1 = permit explicit per-entry crossInstance=true audience
+#                      forwarding within the same realmId/worldserverId.
+#                  Cross-realm/worldserver isolation is always enforced.
+#     Default:     0
+ProximityVoice.EmbeddedAllowCrossInstance = 0
+
+###################################################################################################
+# 3. AUTHENTICATED TICKET EXCHANGE SIDE-CHANNEL (TH-02 / KI-01)
+###################################################################################################
+
+# ProximityVoice.TicketBindHost
+#     Description: Bind/advertise host for the optional TCP ticket exchange
+#                  claim server. Accepts loopback or private addresses only
+#                  unless TicketBindAllowRemote=1. WoW addon channels only ever
+#                  receive opaque V1|TCAP claim metadata; mediaKey/routingKey
+#                  are released only after single-use claim redemption over
+#                  this loopback/private channel.
+#     Default:     127.0.0.1
+ProximityVoice.TicketBindHost = 127.0.0.1
+
+# ProximityVoice.TicketBindPort
+#     Description: TCP port for the ticket exchange claim server (1-65535).
+#                  0 = disabled (default). Claims use a single-use 256-bit
+#                  CSPRNG token with a short 15 s TTL and are invalidated on
+#                  disconnect, map change, ticket rotation, and shutdown.
+#     Default:     0
+ProximityVoice.TicketBindPort = 0
+
+# ProximityVoice.TicketBindAllowRemote
+#     Description: Permit a non-loopback/non-private TicketBindHost. Keep 0
+#                  unless a private network/VPN/TLS tunnel protects this port.
+#     Default:     0
+ProximityVoice.TicketBindAllowRemote = 0
+
+###################################################################################################
+# 4. REALM / WORLDSERVER NAMESPACE (prevents cross-instance route collisions)
+###################################################################################################
+
+# ProximityVoice.RealmNamespace
+#     Description: Stable realm identifier included in each local ticket scope
+#                  string. Must be non-empty and unique per realm.
+#     Default:     twow-realm
+ProximityVoice.RealmNamespace = twow-realm
+
+# ProximityVoice.RealmId
+#     Description: Integer uint32 realm namespace id sent on the relay control
+#                  wire (integer "realmId"). Must be non-zero and match the
+#                  relay/other worldservers sharing this relay.
+#     Default:     1
+ProximityVoice.RealmId = 1
+
+# ProximityVoice.WorldserverId
+#     Description: Integer uint32 worldserver namespace id sent on the relay
+#                  control wire (integer "worldserverId"). Must be non-zero;
+#                  change when multiple worldservers share one relay.
+#     Default:     1
+ProximityVoice.WorldserverId = 1
+
+###################################################################################################
+# 5. TIMING AND BOUNDS
+###################################################################################################
+
+# ProximityVoice.AudienceRefreshMs
+#     Description: Recompute audience/route sets at this interval (100-5000 ms).
+#                  Disconnect/map-change revocation still runs every world tick.
+#     Default:     500
+ProximityVoice.AudienceRefreshMs = 500
+
+# ProximityVoice.TicketTtlMs
+#     Description: Scoped ticket lifetime (1000-30000 ms). Tickets rotate
+#                  before expiry; disconnect/logout/ban revokes immediately.
+#                  The relay clamps expiresAtMs to its maxTicketTtlMs (default
+#                  5000 ms), so RelayRefreshMs must stay well below that.
+#     Default:     15000
+ProximityVoice.TicketTtlMs = 15000
+
+# ProximityVoice.RelayRefreshMs
+#     Description: Re-send active relay set refreshes at this interval
+#                  (1000-30000 ms). Default 2000 ms < relay maxTicketTtlMs
+#                  (5000 ms) so routes stay alive with timing margin. Revokes
+#                  are retried independently until ACK.
+#     Default:     2000
+ProximityVoice.RelayRefreshMs = 2000
+
+# ProximityVoice.ShutdownFlushMs
+#     Description: Maximum time (0-5000 ms) OnShutdown waits for queued revoke
+#                  ACKs before joining and stopping the relay worker thread.
+#     Default:     500
+ProximityVoice.ShutdownFlushMs = 500
+
+# ProximityVoice.MaxAudiencePerSpeaker
+#     Description: Fanout bound per speaker (1-64 nearest eligible listeners
+#                  within MaxRangeYards). Aligned with twow-voice-relay's
+#                  default maxAudiencePerSpeaker (64); larger values are
+#                  clamped and logged. Prevents O(N^2) city-square storms and
+#                  relay audience_too_large rejections.
+#     Default:     64
+ProximityVoice.MaxAudiencePerSpeaker = 64

@@ -1,0 +1,22 @@
+<Bindings>
+    <Binding name="TWOWVOICE_PTT_HOLD" header="TWOWVOICE" runOnUp="true">
+        if TwowVoiceUI ~= nil and TwowVoiceUI.OnKeyBindPtt ~= nil then
+            TwowVoiceUI:OnKeyBindPtt(keystate);
+        end
+    </Binding>
+    <Binding name="TWOWVOICE_PTT_TOGGLE">
+        if TwowVoiceUI ~= nil and TwowVoiceUI.TogglePtt ~= nil then
+            TwowVoiceUI:TogglePtt();
+        end
+    </Binding>
+    <Binding name="TWOWVOICE_TOGGLE_PANEL">
+        if TwowVoiceUI ~= nil and TwowVoiceUI.Toggle ~= nil then
+            TwowVoiceUI:Toggle();
+        end
+    </Binding>
+    <Binding name="TWOWVOICE_TOGGLE_MUTE">
+        if TwowVoiceUI ~= nil and TwowVoiceUI.ToggleMute ~= nil then
+            TwowVoiceUI:ToggleMute();
+        end
+    </Binding>
+</Bindings>

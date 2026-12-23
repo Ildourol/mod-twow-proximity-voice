@@ -1,0 +1,10 @@
+## Interface: 11200
+## Title: Twow Voice
+## Notes: Integrated proximity voice, STT/TTS policy, and wow-voiceover coexistence panel for Turtle WoW 1.18.1 (Lua 5.0).
+## Author: Turtle WoW Integrated Voice System
+## Version: 0.1.0
+## SavedVariables: TwowVoiceDB
+
+TwowVoiceProtocol.lua
+TwowVoiceCoexistence.lua
+TwowVoiceUI.xml
