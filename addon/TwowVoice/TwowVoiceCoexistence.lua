@@ -695,12 +695,22 @@ function C.CallBridge3(funcName, arg1, arg2, arg3)
     return true, result
 end
 
+local function isFullDuplexEnabled()
+    if type(TwowVoiceUI) == "table" and type(TwowVoiceUI.db) == "table" then
+        return TwowVoiceUI.db.fullDuplex == true
+    end
+    if type(TwowVoiceDB) == "table" then
+        return TwowVoiceDB.fullDuplex == true
+    end
+    return false
+end
+
 function C.SetPttActive(active)
     local nextState = false
     if active then
         nextState = true
     end
-    if nextState and not C.state.pttActive then
+    if nextState and not C.state.pttActive and not isFullDuplexEnabled() then
         C.CancelOurTts("ptt")
     end
     C.state.pttActive = nextState
@@ -716,7 +726,7 @@ function C.UpdateFromBridge(status)
     if type(status) ~= "table" then
         return
     end
-    if status.ptt and not C.state.pttActive then
+    if status.ptt and not C.state.pttActive and not isFullDuplexEnabled() then
         C.CancelOurTts("ptt")
     end
     C.state.pttActive = status.ptt and true or false

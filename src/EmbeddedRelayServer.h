@@ -463,8 +463,9 @@ public:
         Route route;
         if (rit != m_routes.end()) {
             route = rit->second;
+            const bool playerChanged = (route.playerGuid != input.playerGuid);
             const bool sessionChanged =
-                (route.playerGuid != input.playerGuid) ||
+                playerChanged ||
                 (route.keyId != input.keyId) ||
                 (std::memcmp(route.routingKey, input.routingKey, 32u) != 0);
             if (sessionChanged) {
@@ -473,6 +474,15 @@ public:
                 route.replay = ReplayWindow(64);
                 route.speakerTokens = static_cast<double>(m_config.speakerBurst);
                 route.speakerBucketMs = nowMs;
+                if (playerChanged) {
+                    // Route ID was reassigned to a different player; drop the
+                    // prior player's ServerTTS snapshot and sequence counter.
+                    ClearTtsSnapshot(route);
+                    route.serverTtsSeq = 0;
+                }
+                // Otherwise preserve tts* and serverTtsSeq so outgoing ServerTTS
+                // keeps using the last client-handshaked session until the client
+                // completes RELAY_MSG_HANDSHAKE for the rotated keyId.
             }
             ++m_stats.routesUpdated;
         } else {
@@ -551,32 +561,59 @@ public:
             if (encryptFn == nullptr) {
                 return false;
             }
+            Route* best = nullptr;
+            bool bestUseTts = false;
+            std::uint64_t bestBoundAtMs = 0;
             for (std::unordered_map<std::uint64_t, Route>::iterator it = m_routes.begin();
                  it != m_routes.end(); ++it) {
                 Route& r = it->second;
-                if (r.playerGuid == playerGuid && r.bound && r.hasMediaKey &&
-                    nowMs < r.expiresAtMs && r.endpoint.IsValid()) {
-                    ++r.serverTtsSeq;
-                    hdr.version = kProtocolVersion;
-                    hdr.msgType = kEmbeddedMediaMsgServerTts;
-                    hdr.flags = flags;
-                    hdr.routeId = r.routeId;
-                    hdr.seq = r.serverTtsSeq;
-                    hdr.keyId = r.keyId;
-                    std::uint8_t salt[4] = {0, 0, 0, 0};
-                    if (!os_random::FillBytes(salt, sizeof(salt))) {
-                        return false;
-                    }
-                    std::memcpy(hdr.iv, salt, 4u);
-                    for (int b = 0; b < 8; ++b) {
-                        hdr.iv[4 + b] = static_cast<std::uint8_t>(
-                            (hdr.seq >> ((7 - b) * 8)) & 0xFFu);
-                    }
-                    std::memcpy(mediaKey, r.mediaKey, 32u);
-                    std::memcpy(routingKey, r.routingKey, 32u);
-                    dst = r.endpoint;
-                    break;
+                if (r.playerGuid != playerGuid || nowMs >= r.expiresAtMs) {
+                    continue;
                 }
+                const bool useTts = r.ttsBound;
+                const bool activeBound = useTts || r.bound;
+                const bool activeHasMediaKey = useTts ? r.ttsHasMediaKey : r.hasMediaKey;
+                const EmbeddedEndpoint& activeEndpoint = useTts ? r.ttsEndpoint : r.endpoint;
+                if (!activeBound || !activeHasMediaKey || !activeEndpoint.IsValid()) {
+                    continue;
+                }
+                const std::uint64_t candidateBoundAt = useTts ? r.ttsBoundAtMs : 0ULL;
+                bool isBetter = (best == nullptr);
+                if (!isBetter) {
+                    if (useTts != bestUseTts) {
+                        isBetter = useTts;
+                    } else if (candidateBoundAt != bestBoundAtMs) {
+                        isBetter = (candidateBoundAt > bestBoundAtMs);
+                    } else {
+                        isBetter = (r.routeId > best->routeId);
+                    }
+                }
+                if (isBetter) {
+                    best = &r;
+                    bestUseTts = useTts;
+                    bestBoundAtMs = candidateBoundAt;
+                }
+            }
+            if (best != nullptr) {
+                std::uint8_t salt[4] = {0, 0, 0, 0};
+                if (!os_random::FillBytes(salt, sizeof(salt))) {
+                    return false;
+                }
+                ++best->serverTtsSeq;
+                hdr.version = kProtocolVersion;
+                hdr.msgType = kEmbeddedMediaMsgServerTts;
+                hdr.flags = flags;
+                hdr.routeId = best->routeId;
+                hdr.seq = best->serverTtsSeq;
+                hdr.keyId = bestUseTts ? best->ttsKeyId : best->keyId;
+                std::memcpy(hdr.iv, salt, 4u);
+                for (int b = 0; b < 8; ++b) {
+                    hdr.iv[4 + b] = static_cast<std::uint8_t>(
+                        (hdr.seq >> ((7 - b) * 8)) & 0xFFu);
+                }
+                std::memcpy(mediaKey, bestUseTts ? best->ttsMediaKey : best->mediaKey, 32u);
+                std::memcpy(routingKey, bestUseTts ? best->ttsRoutingKey : best->routingKey, 32u);
+                dst = bestUseTts ? best->ttsEndpoint : best->endpoint;
             }
         }
         if (hdr.routeId == 0 || !dst.IsValid()) {
@@ -637,9 +674,7 @@ public:
                 }
                 return false;
             }
-            os_random::SecureZero(it->second.routingKey, sizeof(it->second.routingKey));
-            os_random::SecureZero(it->second.mediaKey, sizeof(it->second.mediaKey));
-            it->second.hasMediaKey = false;
+            ZeroRouteSecrets(it->second);
             m_routes.erase(it);
             ++m_stats.routesRevoked;
             if (outRemoved != nullptr) {
@@ -657,9 +692,7 @@ public:
         for (std::unordered_map<std::uint64_t, Route>::iterator it = m_routes.begin();
              it != m_routes.end();) {
             if (it->second.realmId == realmId && it->second.worldserverId == worldserverId) {
-                os_random::SecureZero(it->second.routingKey, sizeof(it->second.routingKey));
-                os_random::SecureZero(it->second.mediaKey, sizeof(it->second.mediaKey));
-                it->second.hasMediaKey = false;
+                ZeroRouteSecrets(it->second);
                 it = m_routes.erase(it);
                 ++removed;
             } else {
@@ -676,9 +709,7 @@ public:
              it != m_routes.end();) {
             if (nowMs >= it->second.expiresAtMs) {
                 ++m_stats.routesExpired;
-                os_random::SecureZero(it->second.routingKey, sizeof(it->second.routingKey));
-                os_random::SecureZero(it->second.mediaKey, sizeof(it->second.mediaKey));
-                it->second.hasMediaKey = false;
+                ZeroRouteSecrets(it->second);
                 it = m_routes.erase(it);
             } else {
                 ++it;
@@ -749,9 +780,7 @@ public:
         }
         if (nowMs >= rit->second.expiresAtMs) {
             ++m_stats.expiredRoute;
-            os_random::SecureZero(rit->second.routingKey, sizeof(rit->second.routingKey));
-            os_random::SecureZero(rit->second.mediaKey, sizeof(rit->second.mediaKey));
-            rit->second.hasMediaKey = false;
+            ZeroRouteSecrets(rit->second);
             m_routes.erase(rit);
             return EmbeddedMediaResult::DroppedExpiredRoute;
         }
@@ -801,6 +830,7 @@ public:
             }
             route.bound = true;
             route.endpoint = src;
+            SnapshotTtsSession(route, nowMs);
             ++m_stats.handshakesBound;
             return EmbeddedMediaResult::HandshakeBound;
         }
@@ -814,6 +844,7 @@ public:
             return EmbeddedMediaResult::DroppedReplay;
         }
         if (hdr.msgType == kEmbeddedMediaMsgHandshake) {
+            SnapshotTtsSession(route, nowMs);
             ++m_stats.handshakesRefreshed;
             return EmbeddedMediaResult::HandshakeRefreshed;
         }
@@ -1040,12 +1071,54 @@ private:
         bool bound = false;
         EmbeddedEndpoint endpoint;
         ReplayWindow replay;
+        // Last client-handshaked session for ServerTTS, preserved across
+        // key/ticket rotation on the same routeId+playerGuid so outgoing TTS
+        // is not dropped while the client completes the new handshake.
+        bool ttsBound = false;
+        EmbeddedEndpoint ttsEndpoint;
+        std::uint32_t ttsKeyId = 0;
+        std::uint8_t ttsRoutingKey[32] = {0};
+        std::uint8_t ttsMediaKey[32] = {0};
+        bool ttsHasMediaKey = false;
+        std::uint64_t ttsBoundAtMs = 0;
         std::uint64_t serverTtsSeq = 0;
         double speakerTokens = 0.0;
         std::uint64_t speakerBucketMs = 0;
         double sttTokens = 0.0;
         std::uint64_t sttBucketMs = 0;
     };
+
+    static void ClearTtsSnapshot(Route& route) {
+        route.ttsBound = false;
+        route.ttsEndpoint = EmbeddedEndpoint();
+        route.ttsKeyId = 0;
+        os_random::SecureZero(route.ttsRoutingKey, sizeof(route.ttsRoutingKey));
+        os_random::SecureZero(route.ttsMediaKey, sizeof(route.ttsMediaKey));
+        route.ttsHasMediaKey = false;
+        route.ttsBoundAtMs = 0;
+    }
+
+    static void ZeroRouteSecrets(Route& route) {
+        os_random::SecureZero(route.routingKey, sizeof(route.routingKey));
+        os_random::SecureZero(route.mediaKey, sizeof(route.mediaKey));
+        route.hasMediaKey = false;
+        ClearTtsSnapshot(route);
+    }
+
+    static void SnapshotTtsSession(Route& route, std::uint64_t nowMs) {
+        route.ttsBound = true;
+        route.ttsEndpoint = route.endpoint;
+        route.ttsKeyId = route.keyId;
+        std::memcpy(route.ttsRoutingKey, route.routingKey, 32u);
+        if (route.hasMediaKey) {
+            std::memcpy(route.ttsMediaKey, route.mediaKey, 32u);
+            route.ttsHasMediaKey = true;
+        } else {
+            os_random::SecureZero(route.ttsMediaKey, sizeof(route.ttsMediaKey));
+            route.ttsHasMediaKey = false;
+        }
+        route.ttsBoundAtMs = nowMs;
+    }
 
     static void AppendJsonStat(std::string& out, const char* name, std::uint64_t value,
                                bool& first) {
@@ -1073,9 +1146,7 @@ private:
     void ClearLocked() {
         for (std::unordered_map<std::uint64_t, Route>::iterator it = m_routes.begin();
              it != m_routes.end(); ++it) {
-            os_random::SecureZero(it->second.routingKey, sizeof(it->second.routingKey));
-            os_random::SecureZero(it->second.mediaKey, sizeof(it->second.mediaKey));
-            it->second.hasMediaKey = false;
+            ZeroRouteSecrets(it->second);
         }
         m_routes.clear();
         m_preAuthBuckets.clear();

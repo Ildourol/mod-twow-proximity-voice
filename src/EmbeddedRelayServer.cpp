@@ -123,6 +123,54 @@ bool EmbeddedEndpointToSockaddr(const EmbeddedEndpoint& ep, sockaddr_storage& ss
     return false;
 }
 
+#ifdef _WIN32
+struct CachedAesGcmAlg {
+    BCRYPT_ALG_HANDLE alg = nullptr;
+    DWORD keyObjLen = 0;
+
+    CachedAesGcmAlg() {
+        BCRYPT_ALG_HANDLE handle = nullptr;
+        if (!BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&handle, BCRYPT_AES_ALGORITHM, nullptr, 0))) {
+            return;
+        }
+        if (!BCRYPT_SUCCESS(BCryptSetProperty(
+                handle, BCRYPT_CHAINING_MODE,
+                reinterpret_cast<PUCHAR>(const_cast<wchar_t*>(BCRYPT_CHAIN_MODE_GCM)),
+                sizeof(BCRYPT_CHAIN_MODE_GCM), 0))) {
+            BCryptCloseAlgorithmProvider(handle, 0);
+            return;
+        }
+        DWORD objLen = 0;
+        DWORD cb = 0;
+        if (!BCRYPT_SUCCESS(BCryptGetProperty(handle, BCRYPT_OBJECT_LENGTH,
+                                              reinterpret_cast<PUCHAR>(&objLen),
+                                              sizeof(objLen), &cb, 0))) {
+            BCryptCloseAlgorithmProvider(handle, 0);
+            return;
+        }
+        alg = handle;
+        keyObjLen = objLen;
+    }
+
+    ~CachedAesGcmAlg() {
+        if (alg != nullptr) {
+            BCryptCloseAlgorithmProvider(alg, 0);
+            alg = nullptr;
+        }
+    }
+
+    CachedAesGcmAlg(const CachedAesGcmAlg&) = delete;
+    CachedAesGcmAlg& operator=(const CachedAesGcmAlg&) = delete;
+
+    bool IsValid() const { return alg != nullptr; }
+};
+
+const CachedAesGcmAlg& GetCachedAesGcmAlg() {
+    static const CachedAesGcmAlg instance;
+    return instance;
+}
+#endif
+
 bool OsAesGcmEncrypt(const std::uint8_t key[32],
                      const std::uint8_t iv[12],
                      const std::uint8_t* aad,
@@ -132,31 +180,15 @@ bool OsAesGcmEncrypt(const std::uint8_t key[32],
                      std::vector<std::uint8_t>& outCiphertextAndTag) {
     outCiphertextAndTag.clear();
 #ifdef _WIN32
-    BCRYPT_ALG_HANDLE alg = nullptr;
+    const CachedAesGcmAlg& cached = GetCachedAesGcmAlg();
+    if (!cached.IsValid()) {
+        return false;
+    }
     BCRYPT_KEY_HANDLE keyHandle = nullptr;
-    if (!BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&alg, BCRYPT_AES_ALGORITHM, nullptr, 0))) {
-        return false;
-    }
-    if (!BCRYPT_SUCCESS(BCryptSetProperty(
-            alg, BCRYPT_CHAINING_MODE,
-            reinterpret_cast<PUCHAR>(const_cast<wchar_t*>(BCRYPT_CHAIN_MODE_GCM)),
-            sizeof(BCRYPT_CHAIN_MODE_GCM), 0))) {
-        BCryptCloseAlgorithmProvider(alg, 0);
-        return false;
-    }
-    DWORD objLen = 0;
-    DWORD cb = 0;
-    if (!BCRYPT_SUCCESS(BCryptGetProperty(alg, BCRYPT_OBJECT_LENGTH,
-                                          reinterpret_cast<PUCHAR>(&objLen),
-                                          sizeof(objLen), &cb, 0))) {
-        BCryptCloseAlgorithmProvider(alg, 0);
-        return false;
-    }
-    std::vector<std::uint8_t> keyObj(objLen == 0 ? 1u : objLen, 0);
+    std::vector<std::uint8_t> keyObj(cached.keyObjLen == 0 ? 1u : cached.keyObjLen, 0);
     if (!BCRYPT_SUCCESS(BCryptGenerateSymmetricKey(
-            alg, &keyHandle, keyObj.data(), static_cast<ULONG>(keyObj.size()),
+            cached.alg, &keyHandle, keyObj.data(), static_cast<ULONG>(keyObj.size()),
             const_cast<PUCHAR>(key), 32u, 0))) {
-        BCryptCloseAlgorithmProvider(alg, 0);
         return false;
     }
     std::uint8_t tag[16] = {0};
@@ -188,7 +220,6 @@ bool OsAesGcmEncrypt(const std::uint8_t key[32],
         &outBytes,
         0);
     BCryptDestroyKey(keyHandle);
-    BCryptCloseAlgorithmProvider(alg, 0);
     if (!BCRYPT_SUCCESS(status) || outBytes != plaintextLen) {
         outCiphertextAndTag.clear();
         return false;
@@ -237,31 +268,15 @@ bool OsAesGcmDecrypt(const std::uint8_t key[32],
     const std::size_t ctLen = len - 16u;
     const std::uint8_t* tag = ciphertextAndTag + ctLen;
 #ifdef _WIN32
-    BCRYPT_ALG_HANDLE alg = nullptr;
+    const CachedAesGcmAlg& cached = GetCachedAesGcmAlg();
+    if (!cached.IsValid()) {
+        return false;
+    }
     BCRYPT_KEY_HANDLE keyHandle = nullptr;
-    if (!BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&alg, BCRYPT_AES_ALGORITHM, nullptr, 0))) {
-        return false;
-    }
-    if (!BCRYPT_SUCCESS(BCryptSetProperty(
-            alg, BCRYPT_CHAINING_MODE,
-            reinterpret_cast<PUCHAR>(const_cast<wchar_t*>(BCRYPT_CHAIN_MODE_GCM)),
-            sizeof(BCRYPT_CHAIN_MODE_GCM), 0))) {
-        BCryptCloseAlgorithmProvider(alg, 0);
-        return false;
-    }
-    DWORD objLen = 0;
-    DWORD cb = 0;
-    if (!BCRYPT_SUCCESS(BCryptGetProperty(alg, BCRYPT_OBJECT_LENGTH,
-                                          reinterpret_cast<PUCHAR>(&objLen),
-                                          sizeof(objLen), &cb, 0))) {
-        BCryptCloseAlgorithmProvider(alg, 0);
-        return false;
-    }
-    std::vector<std::uint8_t> keyObj(objLen == 0 ? 1u : objLen, 0);
+    std::vector<std::uint8_t> keyObj(cached.keyObjLen == 0 ? 1u : cached.keyObjLen, 0);
     if (!BCRYPT_SUCCESS(BCryptGenerateSymmetricKey(
-            alg, &keyHandle, keyObj.data(), static_cast<ULONG>(keyObj.size()),
+            cached.alg, &keyHandle, keyObj.data(), static_cast<ULONG>(keyObj.size()),
             const_cast<PUCHAR>(key), 32u, 0))) {
-        BCryptCloseAlgorithmProvider(alg, 0);
         return false;
     }
     BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO info;
@@ -292,7 +307,6 @@ bool OsAesGcmDecrypt(const std::uint8_t key[32],
         &outBytes,
         0);
     BCryptDestroyKey(keyHandle);
-    BCryptCloseAlgorithmProvider(alg, 0);
     if (!BCRYPT_SUCCESS(status) || outBytes != ctLen) {
         outPlaintext.clear();
         return false;
