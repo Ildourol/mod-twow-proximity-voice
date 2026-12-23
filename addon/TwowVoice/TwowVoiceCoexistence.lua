@@ -429,7 +429,7 @@ function C.EnsureNativeAdapter()
             return false
         end
         local modeNum = tonumber(mode)
-        if modeNum == nil or modeNum ~= modeNum or modeNum == math.huge or modeNum == -math.huge then
+        if modeNum == nil or (modeNum - modeNum) ~= 0 then
             modeNum = 1
         end
         modeNum = math.floor(modeNum)
@@ -450,11 +450,11 @@ function C.EnsureNativeAdapter()
             return false
         end
         local dist = tonumber(distYards)
-        if dist == nil or dist ~= dist or dist == math.huge or dist == -math.huge then
+        if dist == nil or (dist - dist) ~= 0 then
             dist = 0
         end
         local bearing = tonumber(bearingRad)
-        if bearing == nil or bearing ~= bearing or bearing == math.huge or bearing == -math.huge then
+        if bearing == nil or (bearing - bearing) ~= 0 then
             bearing = 0
         end
         local ok, result = pcall(TwowVoiceNative_UpdateTalkerSpatial, routeId, dist, bearing)

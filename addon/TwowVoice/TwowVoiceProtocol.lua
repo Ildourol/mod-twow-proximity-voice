@@ -802,10 +802,7 @@ local function parseBoundedDecimal(s, minValue, maxValue)
         return nil
     end
     local n = tonumber(s)
-    if n == nil or n ~= n then
-        return nil
-    end
-    if n == math.huge or n == -math.huge then
+    if n == nil or (n - n) ~= 0 then
         return nil
     end
     if n < minValue or n > maxValue then
@@ -2086,7 +2083,7 @@ function P.BuildVoiceMode(mode, hideBotChat, activeScope, revision)
         hideFlag = "1"
     end
     local rev = tonumber(revision)
-    if rev == nil or rev ~= rev or rev < 0 or rev == math.huge then
+    if rev == nil or (rev - rev) ~= 0 or rev < 0 then
         rev = 0
     end
     if rev > P.MAX_VOICE_MODE_REVISION then
