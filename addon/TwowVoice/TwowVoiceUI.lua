@@ -62,6 +62,8 @@ UI.serverSttLang = nil
 UI.sttLangSentOnLogin = false
 UI.serverPartyVoice = nil
 UI.partyVoiceSentOnLogin = false
+UI.serverSelfVoice = nil
+UI.selfVoiceSentOnLogin = false
 UI.talkerMap = {}
 UI.speaking2dMap = {}
 UI.speakerUpdateElapsed = 0
@@ -549,6 +551,7 @@ local function defaultDB()
         showSelfSpeakingIndicator = true,
         showOverheadSpeakingIndicators = true,
         partyVoiceEnabled = true,
+        selfVoiceEnabled = true,
         panelPoint = nil,
         panelRelPoint = nil,
         panelX = 0,
@@ -659,6 +662,9 @@ function UI:InitDB()
     end
     if type(db.partyVoiceEnabled) ~= "boolean" then
         db.partyVoiceEnabled = def.partyVoiceEnabled
+    end
+    if type(db.selfVoiceEnabled) ~= "boolean" then
+        db.selfVoiceEnabled = def.selfVoiceEnabled
     end
     if type(db.panelPoint) ~= "string" then
         db.panelPoint = nil
@@ -1474,14 +1480,28 @@ function UI:BuildPanel()
         end,
         "GameFontNormalSmall"
     )
+    self.selfVoiceEnabledCheck = makeCheckBox(
+        proxInfoCard,
+        12,
+        -270,
+        "Hear my own chat voice",
+        256,
+        function(checked)
+            if UI.suppressEvents then
+                return
+            end
+            UI:SetSelfVoiceEnabled(checked)
+        end,
+        "GameFontNormalSmall"
+    )
     local proxPolicyNote = makeLabel(
         proxInfoCard,
-        "Server .conf supplies defaults and hard safety caps. Controls here create per-player live overrides. Global keys (SpatialUpdateMs, MaxConcurrentVoices, workers) reload via GM .reload config.",
+        "Server .conf sets defaults and caps; controls above override per player. Global keys reload via GM .reload config.",
         "GameFontNormalSmall",
         12,
-        -274,
+        -296,
         278,
-        76
+        58
     )
     proxPolicyNote:SetTextColor(0.68, 0.72, 0.76)
 
@@ -1929,6 +1949,8 @@ function UI:BuildDiagnosticsLines(eff)
     add("Auto STT all channels: " .. (P.IsSttAutoAllChannelsEnabled() and "enabled by server policy" or "off (default; SAY/PARTY only, server policy bit 0x2000 required)"))
     local srvPartyDiag = self.serverPartyVoice
     add("Party voice: local=" .. (self.db.partyVoiceEnabled and "on" or "off") .. " server=" .. (srvPartyDiag ~= nil and ((srvPartyDiag.enabled and "on" or "off") .. " (default " .. (srvPartyDiag.defaultEnabled and "on" or "off") .. ")") or "awaiting_ack"))
+    local srvSelfDiag = self.serverSelfVoice
+    add("Self voice: local=" .. (self.db.selfVoiceEnabled and "on" or "off") .. " server=" .. (srvSelfDiag ~= nil and ((srvSelfDiag.enabled and "on" or "off") .. " (default " .. (srvSelfDiag.defaultEnabled and "on" or "off") .. ")") or "awaiting_ack"))
     add("Voice mode: requested=" .. tostring(self.db.voiceMode or "both") .. " effective=" .. tostring(self.effectiveVoiceMode or "players") .. " rev=" .. tostring(self.voiceModeRevision or 0) .. " reason=" .. tostring(self.voiceModeReason or "unknown"))
     add("Selected mode guide: " .. voiceModeHelp(self.db.voiceMode))
     add("Bot voice: ALLOW_BOT_VOICE=" .. (P.IsBotVoiceAllowedByServer() and "true" or "false") .. " hideBotChat=" .. ((self.db.hideBotChat and true or false) and "on" or "off") .. " (proximity voice only) effectiveHideBotChat=" .. ((self.effectiveHideBotChat and true or false) and "on" or "off") .. " showMySpokenText=" .. ((self.db.showMySpokenText and true or false) and "on" or "off"))
@@ -2157,6 +2179,13 @@ function UI:Refresh(cachedStatus)
         end
         self.partyVoiceEnabledCheck:SetChecked(partyChecked)
     end
+    if self.selfVoiceEnabledCheck ~= nil then
+        local selfChecked = self.db.selfVoiceEnabled and true or false
+        if self.serverSelfVoice ~= nil and self.serverSelfVoice.defaultEnabled == false then
+            selfChecked = false
+        end
+        self.selfVoiceEnabledCheck:SetChecked(selfChecked)
+    end
     self.suppressEvents = false
 
     if self.partyVoiceEnabledCheck ~= nil then
@@ -2171,6 +2200,21 @@ function UI:Refresh(cachedStatus)
             self.partyVoiceEnabledCheck:SetAlpha(1)
             if self.partyVoiceEnabledCheck.label ~= nil then
                 self.partyVoiceEnabledCheck.label:SetTextColor(0.92, 0.88, 0.76)
+            end
+        end
+    end
+    if self.selfVoiceEnabledCheck ~= nil then
+        if self.serverSelfVoice ~= nil and self.serverSelfVoice.defaultEnabled == false then
+            self.selfVoiceEnabledCheck:Disable()
+            self.selfVoiceEnabledCheck:SetAlpha(0.55)
+            if self.selfVoiceEnabledCheck.label ~= nil then
+                self.selfVoiceEnabledCheck.label:SetTextColor(0.62, 0.64, 0.68)
+            end
+        else
+            self.selfVoiceEnabledCheck:Enable()
+            self.selfVoiceEnabledCheck:SetAlpha(1)
+            if self.selfVoiceEnabledCheck.label ~= nil then
+                self.selfVoiceEnabledCheck.label:SetTextColor(0.92, 0.88, 0.76)
             end
         end
     end
@@ -3151,6 +3195,7 @@ function UI:ResetPreferences()
     self.db.showSelfSpeakingIndicator = def.showSelfSpeakingIndicator
     self.db.showOverheadSpeakingIndicators = def.showOverheadSpeakingIndicators
     self.db.partyVoiceEnabled = def.partyVoiceEnabled
+    self.db.selfVoiceEnabled = def.selfVoiceEnabled
     self.voicePrefsPendingSyncAt = nil
     self.db.panelPoint = nil
     self.db.panelRelPoint = nil
@@ -3172,6 +3217,7 @@ function UI:ResetPreferences()
         P.SendVoicePrefsReset()
         P.SendSttLang(def.sttLangMode)
         P.SendPartyVoice(true)
+        P.SendSelfVoice(true)
     end
     self:ApplyLocalSpatialPrefs()
     self:ScheduleVoiceModeSync(self.VOICE_MODE_DEBOUNCE, true)
@@ -3236,6 +3282,7 @@ function UI:PrintHelp()
     self:Chat("/twv pan [on|off] - toggle stereo L/R panning")
     self:Chat("/twv partyspatial [on|off] - toggle spatialized party bot/NPC voices")
     self:Chat("/twv party [on|off] - toggle party chat voice for bots/NPCs")
+    self:Chat("/twv self [on|off] - toggle hearing your own typed chat voice")
     self:Chat("/twv indicators [on|off|self [on|off]|overhead [on|off]] - toggle speaking indicator icons")
     self:Chat("/twv prefs reset - revert proximity settings to server .conf defaults")
     self:Chat("/twv consent on|off - opt in or out of cloud audio")
@@ -3397,6 +3444,16 @@ function UI:HandleSlash(msg)
             self:SetPartyVoiceEnabled(not self.db.partyVoiceEnabled)
         else
             self:Chat("Usage: /twv party [on|off]")
+        end
+    elseif cmd == "self" then
+        if arg == "on" then
+            self:SetSelfVoiceEnabled(true)
+        elseif arg == "off" then
+            self:SetSelfVoiceEnabled(false)
+        elseif arg == "" then
+            self:SetSelfVoiceEnabled(not self.db.selfVoiceEnabled)
+        else
+            self:Chat("Usage: /twv self [on|off]")
         end
     elseif cmd == "indicators" or cmd == "ind" then
         local _, _, subCmd, subVal = string.find(rest, "^(%S+)%s*(%S*)")
@@ -4448,6 +4505,48 @@ function UI:SetPartyVoiceEnabled(enabled)
     return true
 end
 
+function UI:OnSelfVoiceAckReceived(ack)
+    if type(ack) ~= "table" then
+        return
+    end
+    self.serverSelfVoice = ack
+    if self.db == nil then
+        self:InitDB()
+    end
+    if not self.selfVoiceSentOnLogin then
+        self.selfVoiceSentOnLogin = true
+        if self.db.selfVoiceEnabled == false then
+            P.SendSelfVoice(false)
+        end
+    end
+    self:Refresh()
+end
+
+function UI:SetSelfVoiceEnabled(enabled)
+    if self.db == nil then
+        self:InitDB()
+    end
+    local nextVal = enabled and true or false
+    if nextVal and self.serverSelfVoice ~= nil and self.serverSelfVoice.defaultEnabled == false then
+        self:Chat("Hear my own chat voice is disabled by server default.")
+        self:Refresh()
+        return false
+    end
+    self.db.selfVoiceEnabled = nextVal
+    if P.state.capsReceived then
+        local ok, reason = P.SendSelfVoice(nextVal)
+        if ok then
+            self:Chat("Hear my own chat voice: " .. (nextVal and "ON" or "OFF") .. ".")
+        else
+            self:Chat("Self voice saved locally (" .. (nextVal and "ON" or "OFF") .. "), send failed: " .. tostring(reason) .. ".")
+        end
+    else
+        self:Chat("Hear my own chat voice saved: " .. (nextVal and "ON" or "OFF") .. " (awaiting server CAPS).")
+    end
+    self:Refresh()
+    return true
+end
+
 function UI:OnVoicePrefsAckReceived(ack)
     if type(ack) ~= "table" then
         return
@@ -4583,6 +4682,9 @@ function UI:OnAddonLoaded()
         onPartyVoiceAck = function(ack)
             UI:OnPartyVoiceAckReceived(ack)
         end,
+        onSelfVoiceAck = function(ack)
+            UI:OnSelfVoiceAckReceived(ack)
+        end,
         onSpatial = function(spatial)
             UI:OnSpatialReceived(spatial)
         end,
@@ -4610,6 +4712,7 @@ function UI:OnPlayerLogin()
     self.voicePrefsSentOnLogin = false
     self.sttLangSentOnLogin = false
     self.partyVoiceSentOnLogin = false
+    self.selfVoiceSentOnLogin = false
     self:ApplyLocalSpatialPrefs()
     self:InitStaticPopups()
     self:BuildMinimapButton()

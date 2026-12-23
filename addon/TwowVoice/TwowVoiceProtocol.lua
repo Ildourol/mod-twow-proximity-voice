@@ -27,6 +27,7 @@
 --   V1|VOICE_MODE_ACK|<requested>|<effective>|<hideBotChatEff 0|1>|<revision>|<reason>
 --   V1|STT_LANG_ACK|<effective primary|pair|auto>|<primary>|<secondary_or_none>|<allowAuto 0|1>
 --   V1|PARTY_VOICE_ACK|<effective 0|1>|<default 0|1>
+--   V1|SELF_VOICE_ACK|<effective 0|1>|<default 0|1>
 --   V1|SPATIAL|<routeIdHex>|<distYd>|<bearingRad>
 --   V1|SPATIAL_DROP|<routeIdHex>
 --   V1|TALKER|<routeIdHex>|<guidHex>|<name>
@@ -40,6 +41,7 @@
 --   V1|VOICE_MODE|<players|both|bots>|<hideBotChat 0|1>|<activeScope>|<revision>
 --   V1|STT_LANG|<primary|pair|auto>
 --   V1|PARTY_VOICE|<0|1>
+--   V1|SELF_VOICE|<0|1>
 --   V1|PLAY_ACK|<msgId>|<start|done|fail>
 --
 -- Server policy flag bits (aligned with modules/shared/include/TwowVoice/AddonFrameCodec.hpp):
@@ -201,7 +203,7 @@ P.clockFn = nil
 local CALLBACK_NAMES = {
     "onCaps", "onLine", "onCancel", "onCmdAck", "onConfirmPrompt", "onPromptExpired",
     "onStateChange", "onTicketCap", "onSttResult", "onVoiceModeAck", "onVoicePrefsAck",
-    "onSttLangAck", "onPartyVoiceAck", "onSpatial", "onSpatialDrop", "onTalker", "onSpeaking",
+    "onSttLangAck", "onPartyVoiceAck", "onSelfVoiceAck", "onSpatial", "onSpatialDrop", "onTalker", "onSpeaking",
 }
 
 function P.NewState()
@@ -220,6 +222,7 @@ function P.NewState()
         lastVoicePrefsAck = nil,
         lastSttLangAck = nil,
         lastPartyVoiceAck = nil,
+        lastSelfVoiceAck = nil,
         pendingPrompt = nil,
         pending = {},
         dedup = {},
@@ -1500,6 +1503,34 @@ local function handlePartyVoiceAck(parts)
     return true, "party_voice_ack"
 end
 
+local function handleSelfVoiceAck(parts)
+    -- V1|SELF_VOICE_ACK|<effective 0|1>|<default 0|1>
+    if P.state.protocolMismatch then
+        bump("protocolMismatch")
+        return false, "protocol_mismatch"
+    end
+    if table.getn(parts) ~= 4 then
+        bump("badFormat")
+        return false, "bad_format"
+    end
+    local effRaw = parts[3]
+    local defRaw = parts[4]
+    if (effRaw ~= "0" and effRaw ~= "1") or (defRaw ~= "0" and defRaw ~= "1") then
+        bump("badFormat")
+        return false, "bad_format"
+    end
+    local ack = {
+        enabled = (effRaw == "1"),
+        defaultEnabled = (defRaw == "1"),
+        receivedAt = P.Now(),
+    }
+    P.state.lastSelfVoiceAck = ack
+    bump("handled")
+    invoke("onSelfVoiceAck", ack, nil)
+    invoke("onStateChange", "self_voice_ack", ack)
+    return true, "self_voice_ack"
+end
+
 local function handleSpatial(parts)
     -- V1|SPATIAL|<routeIdHex>|<distYd>|<bearingRad>
     if P.state.protocolMismatch then
@@ -1838,6 +1869,8 @@ local function dispatchFrame(message, meta, reassembled)
         return handleSttLangAck(parts)
     elseif msgType == "PARTY_VOICE_ACK" then
         return handlePartyVoiceAck(parts)
+    elseif msgType == "SELF_VOICE_ACK" then
+        return handleSelfVoiceAck(parts)
     elseif msgType == "SPATIAL" then
         return handleSpatial(parts)
     elseif msgType == "SPATIAL_DROP" then
@@ -2207,6 +2240,23 @@ end
 
 function P.SendPartyVoice(enabled)
     local frame = P.BuildPartyVoice(enabled)
+    if frame == nil then
+        return false, "build_failed"
+    end
+    return P.SendFrame(frame)
+end
+
+function P.BuildSelfVoice(enabled)
+    local flag = (enabled == true or enabled == 1) and "1" or "0"
+    local frame = "V1|SELF_VOICE|" .. flag
+    if not P.ValidateOutboundFrame(frame) then
+        return nil
+    end
+    return frame
+end
+
+function P.SendSelfVoice(enabled)
+    local frame = P.BuildSelfVoice(enabled)
     if frame == nil then
         return false, "build_failed"
     end
