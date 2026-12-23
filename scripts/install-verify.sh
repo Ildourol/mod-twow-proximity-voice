@@ -281,7 +281,7 @@ if [ -f "$CONF_TO_INSPECT" ]; then
   ' "$CONF_TO_INSPECT")"
 
   if [ -z "$TICKET_PORT" ]; then
-    warn "ProximityVoice.TicketBindPort not found in $CONF_TO_INSPECT (module defaults to 0 = disabled)."
+    info "ProximityVoice.TicketBindPort not found in $CONF_TO_INSPECT (module defaults to 9444)."
   elif [ "$TICKET_PORT" = "0" ]; then
     if [ "$CONF_TO_INSPECT" = "$CONF_DIST" ]; then
       warn "Template ProximityVoice.TicketBindPort = 0 (disabled). Set to 9444 in your active .conf to enable V1|TCAP ticket exchange."

@@ -622,7 +622,7 @@ void ProximityVoiceManager::LoadConfigLocked() {
     if (cfg.ticketBindHost.empty()) {
         cfg.ticketBindHost = "127.0.0.1";
     }
-    const int32 ticketBindPort = sConfig.GetIntDefault("ProximityVoice.TicketBindPort", 0);
+    const int32 ticketBindPort = sConfig.GetIntDefault("ProximityVoice.TicketBindPort", 9444);
     if (ticketBindPort < 0 || ticketBindPort > 65535) {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
                  "[TwowVoice][CONFIG] ProximityVoice.TicketBindPort=%d is invalid; ticket exchange disabled.",

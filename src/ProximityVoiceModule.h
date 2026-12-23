@@ -52,7 +52,7 @@ struct ProximityVoiceConfig {
     std::size_t embeddedMaxFanout = kMaxAudiencePerSpeaker; // clamped 1..64
     bool embeddedAllowCrossInstance = false;
     std::string ticketBindHost = "127.0.0.1";
-    std::uint16_t ticketBindPort = 0; // 0 => ticket exchange disabled (default)
+    std::uint16_t ticketBindPort = 9444; // 0 => ticket exchange disabled
     bool ticketBindAllowRemote = false;
     std::uint32_t audienceRefreshMs = 500;
     std::uint32_t ticketTtlMs = 15000;

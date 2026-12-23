@@ -228,7 +228,7 @@ if (Test-Path -LiteralPath $ConfToInspect -PathType Leaf) {
 
     Write-Info "Inspecting config: $ConfToInspect"
     if ($null -eq $ticketPortValue) {
-        Write-Warn "ProximityVoice.TicketBindPort not found in $ConfToInspect (module defaults to 0 = disabled)."
+        Write-Info "ProximityVoice.TicketBindPort not found in $ConfToInspect (module defaults to 9444)."
     } elseif ($ticketPortValue -eq 0) {
         if ($ConfToInspect -eq $ConfDist) {
             Write-Warn "Template ProximityVoice.TicketBindPort = 0 (disabled). Set to 9444 in your active .conf to enable V1|TCAP ticket exchange."
