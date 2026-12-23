@@ -169,11 +169,17 @@ ProximityVoice.TicketBindHost = 127.0.0.1
 
 # ProximityVoice.TicketBindPort
 #     Description: TCP port for the ticket exchange claim server (1-65535).
-#                  0 = disabled (default). Claims use a single-use 256-bit
-#                  CSPRNG token with a short 15 s TTL and are invalidated on
-#                  disconnect, map change, ticket rotation, and shutdown.
-#     Default:     0
-ProximityVoice.TicketBindPort = 0
+#                  Default 9444 works out of the box on localhost with
+#                  EmbeddedRelay=1. Set to 0 to disable ticket exchange.
+#                  For LAN/public servers, set TicketBindHost and
+#                  RelayMediaHost to your reachable server IP/host, and set
+#                  TicketBindAllowRemote=1 only if TicketBindHost is non-loopback
+#                  and non-private (protect behind a VPN/TLS tunnel or firewall).
+#                  Claims use a single-use 256-bit CSPRNG token with a short
+#                  15 s TTL and are invalidated on disconnect, map change,
+#                  ticket rotation, and shutdown.
+#     Default:     9444
+ProximityVoice.TicketBindPort = 9444
 
 # ProximityVoice.TicketBindAllowRemote
 #     Description: Permit a non-loopback/non-private TicketBindHost. Keep 0

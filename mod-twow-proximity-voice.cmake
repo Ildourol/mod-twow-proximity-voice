@@ -15,17 +15,34 @@ if(TORTOISE_MODULE_CMAKE_PHASE STREQUAL "POST_TARGETS")
 
   if(TARGET ${TWV_PROX_TARGET})
     set(TWV_SHARED_INCLUDE_DIR "")
-    foreach(_twv_inc
-      "${CMAKE_CURRENT_LIST_DIR}/../shared/include"
-      "${CMAKE_CURRENT_LIST_DIR}/../../../modules/shared/include"
-      "${CMAKE_CURRENT_LIST_DIR}/../../../Project Twow Integrated Voice System/modules/shared/include"
-      "${CMAKE_CURRENT_LIST_DIR}/../../../../Project Twow Integrated Voice System/modules/shared/include"
-    )
-      if(EXISTS "${_twv_inc}/TwowVoice/VoiceProtocol.hpp")
-        set(TWV_SHARED_INCLUDE_DIR "${_twv_inc}")
-        break()
+    if(DEFINED TWOW_VOICE_SHARED_INC_DIR AND NOT "${TWOW_VOICE_SHARED_INC_DIR}" STREQUAL "")
+      if(EXISTS "${TWOW_VOICE_SHARED_INC_DIR}/TwowVoice/VoiceProtocol.hpp")
+        set(TWV_SHARED_INCLUDE_DIR "${TWOW_VOICE_SHARED_INC_DIR}")
+      else()
+        message(FATAL_ERROR
+          "mod-twow-proximity-voice: TWOW_VOICE_SHARED_INC_DIR='${TWOW_VOICE_SHARED_INC_DIR}' "
+          "does not contain TwowVoice/VoiceProtocol.hpp.")
       endif()
-    endforeach()
+    endif()
+
+    if("${TWV_SHARED_INCLUDE_DIR}" STREQUAL "")
+      foreach(_twv_inc
+        "${CMAKE_CURRENT_LIST_DIR}/../shared/include"
+        "${CMAKE_CURRENT_LIST_DIR}/../../../modules/shared/include"
+        "${CMAKE_CURRENT_LIST_DIR}/include"
+      )
+        if(EXISTS "${_twv_inc}/TwowVoice/VoiceProtocol.hpp")
+          set(TWV_SHARED_INCLUDE_DIR "${_twv_inc}")
+          break()
+        endif()
+      endforeach()
+    endif()
+
+    if("${TWV_SHARED_INCLUDE_DIR}" STREQUAL "" OR NOT EXISTS "${TWV_SHARED_INCLUDE_DIR}/TwowVoice/VoiceProtocol.hpp")
+      message(FATAL_ERROR
+        "mod-twow-proximity-voice: could not locate TwowVoice/VoiceProtocol.hpp. "
+        "Set -DTWOW_VOICE_SHARED_INC_DIR=<path> or keep the vendored include/TwowVoice/ directory.")
+    endif()
 
     target_include_directories(${TWV_PROX_TARGET} PUBLIC
       "${TWV_SHARED_INCLUDE_DIR}")
@@ -37,8 +54,15 @@ if(TORTOISE_MODULE_CMAKE_PHASE STREQUAL "POST_TARGETS")
       # RelayControlClient uses std::thread; EmbeddedRelayServer uses OpenSSL EVP
       # AES-256-GCM on POSIX for Option 2 server-offloaded TTS/STT framing.
       find_package(Threads REQUIRED)
+      target_link_libraries(${TWV_PROX_TARGET} PUBLIC Threads::Threads)
       find_package(OpenSSL REQUIRED)
-      target_link_libraries(${TWV_PROX_TARGET} PUBLIC Threads::Threads OpenSSL::Crypto)
+      if(TARGET OpenSSL::Crypto)
+        target_link_libraries(${TWV_PROX_TARGET} PUBLIC OpenSSL::Crypto)
+      else()
+        # Ildourol/core cmake/find/FindOpenSSL.cmake does not define imported targets.
+        target_include_directories(${TWV_PROX_TARGET} PRIVATE ${OPENSSL_INCLUDE_DIR})
+        target_link_libraries(${TWV_PROX_TARGET} PUBLIC ${OPENSSL_LIBRARIES} ${OPENSSL_EXTRA_LIBRARIES})
+      endif()
     endif()
   endif()
 
@@ -47,4 +71,8 @@ if(TORTOISE_MODULE_CMAKE_PHASE STREQUAL "POST_TARGETS")
     DESTINATION "modules/mod-twow-proximity-voice")
   install(DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/sql/"
     DESTINATION "modules/mod-twow-proximity-voice/sql")
+  if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/docs")
+    install(DIRECTORY "${CMAKE_CURRENT_LIST_DIR}/docs/"
+      DESTINATION "modules/mod-twow-proximity-voice/docs")
+  endif()
 endif()

@@ -1,12 +1,15 @@
 # mod-twow-proximity-voice
 
-Real-time encrypted proximity voice chat module for **Turtle WoW 1.18.1 (build 7272)** on the vMaNGOS (`Ildourol/core`) stack, with the matching **TwowVoice** Lua 5.0 client addon included.
+Standalone real-time encrypted proximity voice chat module for **Turtle WoW 1.18.1 (build 7272)** on the vMaNGOS (`Ildourol/core`) stack, with the matching **TwowVoice** Lua 5.0 client addon and vendored `TwowVoice` protocol headers included.
+
+Optionally pairs with [`mod-twow-voice-integration`](https://github.com/Ildourol/mod-twow-voice-integration) and `mod-twow-azeroth-voices` for voiced TortoiseBots/NPCs (TTS) and push-to-talk STT.
 
 ## Features
 - **Embedded or standalone encrypted relay** — carries real-time 48 kHz Opus voice over UDP (`9442`) with short-lived TCP ticket exchange (`9444`).
 - **Live distance & stereo panning** — updates distance attenuation and left/right bearing as players move and turn.
 - **Privacy-first defaults** — opt-in proximity voice (`.voice optin on|off`), per-account mutes, bans, and zero raw audio logging.
 - **Speaking indicators (`V1|TALKER`)** — emits lightweight one-time per-route identity metadata so the addon lights up `PlayerFrame`, `TargetFrame`, `PartyMemberFrame1..4`, and optional nameplate icons (`ProximityVoice.SpeakingIndicatorsEnabled = 1`).
+- **Self-contained headers** — vendors `include/TwowVoice/` for standalone installs; automatically prefers `../shared/include` in multi-module builds (override with `-DTWOW_VOICE_SHARED_INC_DIR=<path>`).
 - **Included Lua 5.0 addon (`addon/TwowVoice/`)** — tabbed UI (`/twv`), non-blocking Push-to-Talk, live proximity sliders, speaking indicators, minimize-mute, and headset full-duplex toggle.
 
 ## Ports & Network
@@ -19,21 +22,34 @@ Real-time encrypted proximity voice chat module for **Turtle WoW 1.18.1 (build 7
 ```text
 addon/TwowVoice/       Lua 5.0 WoW addon (copy to Interface/AddOns/TwowVoice)
 conf/                  mod-twow-proximity-voice.conf.dist
-sql/characters/        Init & rollback SQL migrations
+docs/                  Operator and agent installation guides
+include/TwowVoice/     Vendored shared TwowVoice headers (fallback when ../shared/include is absent)
+scripts/               Post-install verification scripts
+sql/characters/        Init & rollback SQL migrations (manual apply)
 src/                   Module C++ sources
 mod-twow-proximity-voice.cmake
 ```
 
-## Server Setup
-1. Place this directory under `core/modules/mod-twow-proximity-voice` alongside `modules/shared/include/TwowVoice/` (required headers: `VoiceProtocol.hpp`, `RelayControlProtocol.hpp`, `ServerAudioBus.hpp`, etc.).
-2. Apply `sql/characters/001_twow_voice_init.sql` to your `characters` database.
-3. Copy `conf/mod-twow-proximity-voice.conf.dist` to your server `etc/modules/mod-twow-proximity-voice.conf` and adjust ports/host settings.
-4. Rebuild `mangosd` statically via your core CMake build.
+## Quick Server Setup
+Full walkthroughs live in [docs/INSTALL.md](docs/INSTALL.md) (human operators) and [docs/AGENT_INSTALL.md](docs/AGENT_INSTALL.md) (AI agents).
+
+1. Place this directory under `core/modules/mod-twow-proximity-voice`.
+2. Manually apply `sql/characters/001_twow_voice_init.sql` to your `characters` database. **Do not** copy `sql/characters/001_twow_voice_rollback.sql` into `data/sql/`.
+3. Copy `conf/mod-twow-proximity-voice.conf.dist` to your server module config path:
+   - **Windows:** `<server_root>/modules/mod-twow-proximity-voice.conf`
+   - **Linux:** `<prefix>/etc/modules/mod-twow-proximity-voice.conf`
+   Review `TicketBindHost`, `RelayMediaHost`, and `TicketBindAllowRemote` for LAN/public servers.
+4. Configure CMake with `-DMODULES=static` (or `-DMODULE_MOD_TWOW_PROXIMITY_VOICE=static`) because `core` defaults `MODULES` to `disabled`, then build `mangosd`.
+5. Run the verification script:
+   - **Windows:** [scripts/install-verify.ps1](scripts/install-verify.ps1)
+   - **Linux:** [scripts/install-verify.sh](scripts/install-verify.sh)
 
 ## Client Setup (V1.0 Release)
-1. Download `TwowVoice-Client-V1.0.zip` from the **Releases** page.
+1. Download the client package from the [`mod-twow-proximity-voice` V1.0 release](https://github.com/Ildourol/mod-twow-proximity-voice/releases/tag/V1.0).
 2. Copy `twow-voice-bridge.dll` into your WoW 1.18.1 root folder and add `twow-voice-bridge.dll` to `dlls.txt`.
 3. Copy `Interface/AddOns/TwowVoice` into your WoW `Interface/AddOns/` folder.
+
+*(Optional)* For bot/NPC TTS & STT server workers, see the [`mod-twow-voice-integration` V1.0 release](https://github.com/Ildourol/mod-twow-voice-integration/releases/tag/V1.0).
 
 ## Key Configuration
 | Key | Default | Description |
@@ -41,7 +57,7 @@ mod-twow-proximity-voice.cmake
 | `ProximityVoice.Enabled` | `1` | Master switch for proximity voice |
 | `ProximityVoice.EmbeddedRelay` | `1` | Run embedded UDP relay inside `mangosd` |
 | `ProximityVoice.EmbeddedMediaBindPort` | `9442` | UDP media relay port |
-| `ProximityVoice.TicketBindPort` | `9444` | TCP ticket claim exchange port |
+| `ProximityVoice.TicketBindPort` | `9444` | TCP ticket claim exchange port (`0` disables) |
 | `ProximityVoice.SpeakingIndicatorsEnabled` | `1` | Emit one-time `V1|TALKER` metadata for speaking icons |
 
 ## In-Game Addon Commands
@@ -58,4 +74,4 @@ mod-twow-proximity-voice.cmake
 
 ## Compatibility Notes
 - Targets **Turtle WoW 1.18.1 (build 7272)** and `Ildourol/core`.
-- Pairs seamlessly with [`mod-twow-voice-integration`](https://github.com/Ildourol/mod-twow-voice-integration) and `mod-twow-azeroth-voices` for voiced TortoiseBots/NPCs and STT.
+- Standalone by default; optionally pairs with [`mod-twow-voice-integration`](https://github.com/Ildourol/mod-twow-voice-integration) and `mod-twow-azeroth-voices` for voiced TortoiseBots/NPCs and STT.
