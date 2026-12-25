@@ -49,7 +49,7 @@ Full walkthroughs live in [docs/INSTALL.md](docs/INSTALL.md) (human operators) a
 2. Copy `twow-voice-bridge.dll` into your WoW 1.18.1 root folder and add `twow-voice-bridge.dll` to `dlls.txt`.
 3. Copy `Interface/AddOns/TwowVoice` into your WoW `Interface/AddOns/` folder.
 
-*(Optional)* For bot/NPC TTS & STT server workers, see the [`mod-twow-voice-integration` V1.0 release](https://github.com/Ildourol/mod-twow-voice-integration/releases/tag/V1.0).
+*(Optional)* For bot/NPC TTS & STT server workers, see the [`mod-twow-voice-integration` V1.0 release](https://github.com/Ildourol/mod-twow-voice-integration/releases/tag/V1.0). `TwowVoice-Server-Workers-V1.0.zip` ships **Windows x64 `.exe` binaries only**; Linux servers (including `aarch64`) cannot run those natively and require native ELF workers built from the companion worker source tree `client/twow-voice-client/workers/` (not bundled in this repository) — see `mod-twow-voice-integration/docs/LINUX_WORKERS.md` for fallback options.
 
 ## Key Configuration
 | Key | Default | Description |
