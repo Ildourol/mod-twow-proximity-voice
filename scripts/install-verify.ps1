@@ -106,7 +106,7 @@ $RequiredPaths = @(
     @{ Path = "src"; Type = "Container"; Label = "src/ directory" },
     @{ Path = "conf"; Type = "Container"; Label = "conf/ directory" },
     @{ Path = "conf\mod-twow-proximity-voice.conf.dist"; Type = "Leaf"; Label = "conf/mod-twow-proximity-voice.conf.dist" },
-    @{ Path = "sql\characters\001_twow_voice_init.sql"; Type = "Leaf"; Label = "sql/characters/001_twow_voice_init.sql" },
+    @{ Path = "data\sql\characters\001_twow_voice_init.sql"; Type = "Leaf"; Label = "data/sql/characters/001_twow_voice_init.sql" },
     @{ Path = "mod-twow-proximity-voice.cmake"; Type = "Leaf"; Label = "mod-twow-proximity-voice.cmake" }
 )
 
@@ -257,7 +257,7 @@ Write-Host "  cmake -S `"$CoreRootResolved`" -B `"<build_dir>`" -DMODULE_MOD_TWO
 
 # 8. Optionally print backup + SQL commands (do NOT execute)
 if ($PrintSqlCommand) {
-    $InitSql = Join-Path $ModuleDir "sql\characters\001_twow_voice_init.sql"
+    $InitSql = Join-Path $ModuleDir "data\sql\characters\001_twow_voice_init.sql"
     Write-Host ""
     Write-Info "Suggested backup + forward SQL migration commands (NOT executed):"
     Write-Host "  # 1. Back up the characters database first:"

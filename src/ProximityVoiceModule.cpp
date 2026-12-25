@@ -745,7 +745,7 @@ bool ProximityVoiceManager::CheckDatabaseSchemaLocked(std::string& outError) con
         }
     }
     if (!missing.empty()) {
-        outError = "missing twow_voice tables (" + missing + "); run sql/characters/001_twow_voice_init.sql";
+        outError = "missing twow_voice tables (" + missing + "); run data/sql/characters/001_twow_voice_init.sql";
         return false;
     }
     return true;

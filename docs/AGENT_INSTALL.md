@@ -77,7 +77,7 @@ Perform each step only after confirming its precondition and passing the relevan
    - Build target: `mangosd`. Never touch tracked `Ildourol/core` files unless separately approved.
 3. **Database migration (Gate 2 approval required):**
    - Confirm backup exists (`mysqldump --single-transaction`).
-   - Apply **only** `sql/characters/001_twow_voice_init.sql` to `<characters_db>`.
+   - Apply **only** `data/sql/characters/001_twow_voice_init.sql` to `<characters_db>` (when `Database.AutoUpdate.Enabled = 1`, `core` auto-discovers `modules/mod-twow-proximity-voice/data/sql/characters/*.sql` and records `('mod-twow-proximity-voice','001_twow_voice_init.sql')` in `module_migrations`; otherwise apply manually after backup). Rollback remains strictly manual under `sql/manual_rollback/`.
    - Expected ledger row:
      ```sql
      SELECT migration_id, checksum_sha256
@@ -112,7 +112,7 @@ Report every check explicitly as **observed**, **missing**, or **not run** (with
 | Failure Mode | Evidence / Symptom | Root Cause | Safe Remediation |
 |---|---|---|---|
 | Missing `.conf` | `mangosd` exits during module config load | `.conf` not copied from `.conf.dist` to OS path | Run install-verify script with `-CopyConf` / `--copy-conf` (never overwrite existing). |
-| Missing `twow_voice_*` tables | `[TwowVoice][DB] Schema preflight failed: missing twow_voice tables (...)` | `001_twow_voice_init.sql` not applied to `characters` DB | Ask Gate 2 approval, back up `characters`, apply `001_twow_voice_init.sql`, restart `mangosd`. |
+| Missing `twow_voice_*` tables | `[TwowVoice][DB] Schema preflight failed: missing twow_voice tables (...)` | `001_twow_voice_init.sql` not applied to `characters` DB | Ask Gate 2 approval, back up `characters`, apply `data/sql/characters/001_twow_voice_init.sql` (auto-applied when `Database.AutoUpdate.Enabled = 1`), restart `mangosd`. |
 | `TicketBindPort = 0` | `[TwowVoice][TICKET] WARNING: ProximityVoice.EmbeddedRelay=1 with ProximityVoice.TicketBindPort=0` | Active `.conf` explicitly sets `TicketBindPort = 0` (C++ fallback default is `9444`) | Ask user before editing `.conf` to set `ProximityVoice.TicketBindPort = 9444` (keep loopback unless Gate 4 approved). |
 | Linux missing OpenSSL dev | CMake error `Could NOT find OpenSSL` or missing `openssl/evp.h` | `libssl-dev` / `openssl-devel` not installed | Report missing package (`libssl-dev` on Debian/Ubuntu, `openssl-devel` on RHEL/Fedora); do not install system packages without approval. |
 | `MODULES=disabled` | Module symbols/scripts absent; `.voice` unknown command | CMake configured with `-DMODULES=disabled` | Request Gate 1 approval to reconfigure with `-DMODULES=static` (or `-DMODULE_MOD_TWOW_PROXIMITY_VOICE=static`). |

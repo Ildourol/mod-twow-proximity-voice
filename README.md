@@ -25,8 +25,8 @@ conf/                  mod-twow-proximity-voice.conf.dist
 docs/                  Operator and agent installation guides
 include/TwowVoice/     Vendored shared TwowVoice headers (fallback when ../shared/include is absent)
 scripts/               Post-install verification scripts
-sql/characters/        Canonical forward init SQL migration (manual apply)
-sql/manual_rollback/   Manual rollback script (.sql.manual; never auto-executed)
+data/sql/characters/   Canonical forward init SQL migration (auto-discovered when Database.AutoUpdate.Enabled = 1; manual apply also supported)
+sql/manual_rollback/   Manual rollback script (.sql.manual; never auto-executed; keep outside data/sql/)
 src/                   Module C++ sources
 mod-twow-proximity-voice.cmake
 ```
@@ -35,7 +35,7 @@ mod-twow-proximity-voice.cmake
 Full walkthroughs live in [docs/INSTALL.md](docs/INSTALL.md) (human operators) and [docs/AGENT_INSTALL.md](docs/AGENT_INSTALL.md) (AI agents).
 
 1. Place this directory under `core/modules/mod-twow-proximity-voice`.
-2. Manually apply `sql/characters/001_twow_voice_init.sql` to your `characters` database. **Do not** copy `sql/manual_rollback/001_twow_voice_rollback.sql.manual` into `data/sql/` or rename it to `.sql`.
+2. Apply `data/sql/characters/001_twow_voice_init.sql` to your `characters` database — when `Database.AutoUpdate.Enabled = 1`, `core` auto-discovers `data/sql/characters/*.sql` and records it in `module_migrations`; otherwise apply it manually after backing up `characters`. **Do not** copy `sql/manual_rollback/001_twow_voice_rollback.sql.manual` into `data/sql/` or rename it to `.sql` (rollback stays strictly manual under `sql/manual_rollback/`).
 3. Copy `conf/mod-twow-proximity-voice.conf.dist` to your server module config path:
    - **Windows:** `<server_root>/modules/mod-twow-proximity-voice.conf`
    - **Linux:** `<prefix>/etc/modules/mod-twow-proximity-voice.conf`
@@ -76,3 +76,7 @@ Full walkthroughs live in [docs/INSTALL.md](docs/INSTALL.md) (human operators) a
 ## Compatibility Notes
 - Targets **Turtle WoW 1.18.1 (build 7272)** and `Ildourol/core`.
 - Standalone by default; optionally pairs with [`mod-twow-voice-integration`](https://github.com/Ildourol/mod-twow-voice-integration) and `mod-twow-azeroth-voices` for voiced TortoiseBots/NPCs and STT.
+
+## License
+- This module is licensed under the **GNU General Public License v2 or later (`GPL-2.0-or-later`)**, matching `Ildourol/core`. See [LICENSE](LICENSE) for the full text.
+- The bundled `addon/TwowVoice` Lua 5.0 client addon is distributed under the **Unlicense** (as listed in `server/THIRD_PARTY_NOTICES.txt` section 4.1).

@@ -126,7 +126,7 @@ done
 
 for f in \
   "conf/mod-twow-proximity-voice.conf.dist" \
-  "sql/characters/001_twow_voice_init.sql" \
+  "data/sql/characters/001_twow_voice_init.sql" \
   "mod-twow-proximity-voice.cmake"; do
   if [ -f "$MODULE_DIR/$f" ]; then
     pass "Found $f"
@@ -308,7 +308,7 @@ printf '  cmake -S "%s" -B "<build_dir>" -DMODULE_MOD_TWOW_PROXIMITY_VOICE=stati
 
 # 9. Optionally print backup + SQL commands (do NOT execute)
 if [ "$PRINT_SQL" -eq 1 ]; then
-  INIT_SQL="$MODULE_DIR/sql/characters/001_twow_voice_init.sql"
+  INIT_SQL="$MODULE_DIR/data/sql/characters/001_twow_voice_init.sql"
   printf '\n'
   info "Suggested backup + forward SQL migration commands (NOT executed):"
   printf '  # 1. Back up the characters database first:\n'

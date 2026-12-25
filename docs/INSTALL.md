@@ -147,7 +147,9 @@ Review the new `.conf` before starting `mangosd`. Confirm `ProximityVoice.Ticket
 > **CRITICAL WARNING — DO NOT PLACE ROLLBACK SQL IN `data/sql/`**
 > **NEVER** copy `sql/manual_rollback/001_twow_voice_rollback.sql.manual` (or rename it to `.sql`) into `core`'s `data/sql/` directory or any auto-updater folder. `Ildourol/core`'s SQL auto-updater executes every `.sql` file it finds there, which would **drop** all five `twow_voice_*` tables.
 
-The forward migration `sql/characters/001_twow_voice_init.sql` is **additive only** (`CREATE TABLE IF NOT EXISTS`) and creates five tables in the `characters` database:
+> **Auto-discovery (`data/sql/characters/`):** `Ildourol/core` automatically discovers and applies `.sql` files under `<modules>/<module>/data/sql/characters/` when `Database.AutoUpdate.Enabled = 1`, tracking each applied file in the `module_migrations` table (`module`, `filename`). The forward migration has been placed at `data/sql/characters/001_twow_voice_init.sql` for this standard layout; it remains safe to apply manually as shown below. The rollback file stays strictly manual under `sql/manual_rollback/` — never inside `data/sql/`.
+
+The forward migration `data/sql/characters/001_twow_voice_init.sql` is **additive only** (`CREATE TABLE IF NOT EXISTS`) and creates five tables in the `characters` database:
 
 - `twow_voice_schema_migrations` (records `migration_id = '001_twow_voice_init'` and SHA-256 `f3a5f6088d1b1606e84743f5c1978eaf98b81fc031ac170e70bdc424d46d4060`)
 - `twow_voice_account_prefs` (`voice_enabled` defaults to `0`; `spatial_enabled` defaults to `1`; `cloud_audio_opt_in`/`cloud_llm_opt_in` default to `0`)
@@ -175,12 +177,12 @@ Test against a disposable copy of `characters` first if available, then apply to
 
 ```bash
 mysql -h <db_host> -P <db_port> -u <db_user> -p <characters_db> \
-  < "<core>/modules/mod-twow-proximity-voice/sql/characters/001_twow_voice_init.sql"
+  < "<core>/modules/mod-twow-proximity-voice/data/sql/characters/001_twow_voice_init.sql"
 ```
 
 ```powershell
 # Windows PowerShell (use cmd.exe redirection or Get-Content pipe)
-Get-Content -Raw "<core>\modules\mod-twow-proximity-voice\sql\characters\001_twow_voice_init.sql" | `
+Get-Content -Raw "<core>\modules\mod-twow-proximity-voice\data\sql\characters\001_twow_voice_init.sql" | `
   mysql -h <db_host> -P <db_port> -u <db_user> -p <characters_db>
 ```
 
@@ -294,7 +296,7 @@ Other server commands:
 | Symptom | Likely Cause | Fix |
 |---|---|---|
 | `mangosd` exits looking for module config | Missing `.conf` at OS path | Copy `.conf.dist` to `<server_root>/modules/mod-twow-proximity-voice.conf` (Windows) or `<prefix>/etc/modules/mod-twow-proximity-voice.conf` (Linux). |
-| `[TwowVoice][DB] Schema preflight failed: missing twow_voice tables (...)` | `001_twow_voice_init.sql` not applied to `characters` DB | Back up `characters`, apply `sql/characters/001_twow_voice_init.sql`, restart `mangosd`. Module falls back to in-memory fail-closed defaults until then. |
+| `[TwowVoice][DB] Schema preflight failed: missing twow_voice tables (...)` | `001_twow_voice_init.sql` not applied to `characters` DB | Back up `characters`, apply `data/sql/characters/001_twow_voice_init.sql` (auto-applied on startup when `Database.AutoUpdate.Enabled = 1`, or manually otherwise), restart `mangosd`. Module falls back to in-memory fail-closed defaults until then. |
 | `[TwowVoice][TICKET] WARNING: ProximityVoice.EmbeddedRelay=1 with ProximityVoice.TicketBindPort=0` | `TicketBindPort` set to `0` in `.conf` (or missing key; C++ default is `0`) | Set `ProximityVoice.TicketBindPort = 9444` in `.conf` and restart or reload config. |
 | `[TwowVoice][TICKET] Exchange configuration rejected` | Non-loopback/non-private `TicketBindHost` with `TicketBindAllowRemote = 0` | Use `127.0.0.1`/private LAN IP, or explicitly set `TicketBindAllowRemote = 1` with firewall/tunnel protection. |
 | `[TwowVoice][EMBEDDED-RELAY] Failed to start UDP media listener` | UDP port `9442` already in use or invalid bind address | Check listening UDP sockets (`netstat -anu` / `Get-NetUDPEndpoint`), stop duplicate processes, or change `EmbeddedMediaBindPort`. |
