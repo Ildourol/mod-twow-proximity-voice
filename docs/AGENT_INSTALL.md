@@ -9,7 +9,7 @@ Concise runbook for AI coding agents installing or auditing `mod-twow-proximity-
 Do **NOT** execute any action below without explicit user approval in the current session:
 
 1. **Compiling / linking `mangosd` or modifying tracked `Ildourol/core` files** — present exact CMake configure/build commands, target, out-of-tree build directory, and risk summary first.
-2. **Executing any SQL DDL/DML against a live MariaDB database** — always back up `characters` first; **NEVER** execute `sql/characters/001_twow_voice_rollback.sql` or copy it into `data/sql/`.
+2. **Executing any SQL DDL/DML against a live MariaDB database** — always back up `characters` first; **NEVER** execute `sql/manual_rollback/001_twow_voice_rollback.sql.manual` or copy it into `data/sql/`.
 3. **Overwriting an existing `mod-twow-proximity-voice.conf`** — only copy `.conf.dist` when the destination file does not exist.
 4. **Setting `ProximityVoice.TicketBindAllowRemote = 1` or binding `TicketBindHost = 0.0.0.0` on TCP `9444`** — require explicit operator acknowledgment of network exposure (VPN/tunnel/firewall recommendation).
 5. **Deleting or modifying client game files** (`WoW.exe`, MPQ archives, `WTF/`).
@@ -85,7 +85,7 @@ Perform each step only after confirming its precondition and passing the relevan
      WHERE migration_id = '001_twow_voice_init';
      ```
      Expected checksum: `f3a5f6088d1b1606e84743f5c1978eaf98b81fc031ac170e70bdc424d46d4060`.
-   - Confirm `001_twow_voice_rollback.sql` is **not** inside `<core>/data/sql/` or any auto-updater folder.
+   - Confirm `sql/manual_rollback/001_twow_voice_rollback.sql.manual` (or any renamed `.sql` copy) is **not** inside `<core>/data/sql/` or any auto-updater folder.
 
 ---
 
@@ -117,4 +117,4 @@ Report every check explicitly as **observed**, **missing**, or **not run** (with
 | Linux missing OpenSSL dev | CMake error `Could NOT find OpenSSL` or missing `openssl/evp.h` | `libssl-dev` / `openssl-devel` not installed | Report missing package (`libssl-dev` on Debian/Ubuntu, `openssl-devel` on RHEL/Fedora); do not install system packages without approval. |
 | `MODULES=disabled` | Module symbols/scripts absent; `.voice` unknown command | CMake configured with `-DMODULES=disabled` | Request Gate 1 approval to reconfigure with `-DMODULES=static` (or `-DMODULE_MOD_TWOW_PROXIMITY_VOICE=static`). |
 | Missing `TwowVoice/*.hpp` | `install-verify` exits `1` or compile error on `TwowVoice/ServerAudioBus.hpp` | Neither `../shared/include/TwowVoice/` nor `include/TwowVoice/` contains all 4 headers | Stop and report exact missing headers; do not stub headers. |
-| Rollback SQL auto-executed | Tables suddenly absent after `core` DB update | `001_twow_voice_rollback.sql` placed in `data/sql/` | Remove rollback file from `data/sql/` immediately, alert user, restore from backup after approval. |
+| Rollback SQL auto-executed | Tables suddenly absent after `core` DB update | `sql/manual_rollback/001_twow_voice_rollback.sql.manual` copied/renamed into `data/sql/` | Remove rollback file from `data/sql/` immediately, alert user, restore from backup after approval. |

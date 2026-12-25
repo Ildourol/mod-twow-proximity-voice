@@ -122,7 +122,7 @@ foreach ($item in $RequiredPaths) {
 # 3. Safety check: ensure rollback SQL was NOT copied into core's data/sql/
 $CoreDataSql = Join-Path $CoreRootResolved "data\sql"
 if (Test-Path -LiteralPath $CoreDataSql -PathType Container) {
-    $strayRollback = Get-ChildItem -LiteralPath $CoreDataSql -Recurse -Filter "*twow_voice_rollback*.sql" -ErrorAction SilentlyContinue
+    $strayRollback = Get-ChildItem -LiteralPath $CoreDataSql -Recurse -Filter "*twow_voice_rollback*" -ErrorAction SilentlyContinue
     if ($strayRollback) {
         Write-Fail "CRITICAL: Found rollback SQL inside core data/sql/ auto-updater directory: $($strayRollback[0].FullName)"
     } else {
@@ -262,7 +262,7 @@ if ($PrintSqlCommand) {
     Write-Info "Suggested backup + forward SQL migration commands (NOT executed):"
     Write-Host "  # 1. Back up the characters database first:"
     Write-Host "  mysqldump --single-transaction -h <db_host> -P <db_port> -u <db_user> -p <characters_db> > `"characters_backup_<timestamp>.sql`""
-    Write-Host "  # 2. Apply additive forward migration ONLY (NEVER copy 001_twow_voice_rollback.sql into data/sql/):"
+    Write-Host "  # 2. Apply additive forward migration ONLY (NEVER copy sql/manual_rollback/001_twow_voice_rollback.sql.manual into data/sql/):"
     Write-Host "  Get-Content -Raw `"$InitSql`" | mysql -h <db_host> -P <db_port> -u <db_user> -p <characters_db>"
 }
 

@@ -145,7 +145,7 @@ Review the new `.conf` before starting `mangosd`. Confirm `ProximityVoice.Ticket
 ## Step 5: Apply the SQL Migration (`characters` DB)
 
 > **CRITICAL WARNING — DO NOT PLACE ROLLBACK SQL IN `data/sql/`**
-> **NEVER** copy `sql/characters/001_twow_voice_rollback.sql` into `core`'s `data/sql/` directory (or any auto-updater folder). `Ildourol/core`'s SQL auto-updater executes every `.sql` file it finds there, which would **drop** all five `twow_voice_*` tables.
+> **NEVER** copy `sql/manual_rollback/001_twow_voice_rollback.sql.manual` (or rename it to `.sql`) into `core`'s `data/sql/` directory or any auto-updater folder. `Ildourol/core`'s SQL auto-updater executes every `.sql` file it finds there, which would **drop** all five `twow_voice_*` tables.
 
 The forward migration `sql/characters/001_twow_voice_init.sql` is **additive only** (`CREATE TABLE IF NOT EXISTS`) and creates five tables in the `characters` database:
 
@@ -317,5 +317,5 @@ Prefer disabling the module **without** dropping database tables first:
 4. **Optional full schema removal (destructive — operator approval required):**
    - Back up the `characters` database with `mysqldump --single-transaction`.
    - Test on a disposable database instance first.
-   - Manually apply `sql/characters/001_twow_voice_rollback.sql` (drops only the five `twow_voice_*` tables: `twow_voice_speaker_profiles`, `twow_voice_bans`, `twow_voice_mutes`, `twow_voice_account_prefs`, `twow_voice_schema_migrations`).
-   - **Never** place `001_twow_voice_rollback.sql` inside `core`'s `data/sql/` auto-updater directory.
+   - Manually apply `sql/manual_rollback/001_twow_voice_rollback.sql.manual` (drops only the five `twow_voice_*` tables: `twow_voice_speaker_profiles`, `twow_voice_bans`, `twow_voice_mutes`, `twow_voice_account_prefs`, `twow_voice_schema_migrations`).
+   - **Never** place `sql/manual_rollback/001_twow_voice_rollback.sql.manual` (or any renamed `.sql` copy) inside `core`'s `data/sql/` auto-updater directory.

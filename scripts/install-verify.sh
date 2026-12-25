@@ -137,7 +137,7 @@ done
 
 # 3. Safety check: ensure rollback SQL was NOT copied into core's data/sql/
 if [ -d "$CORE_ROOT_RESOLVED/data/sql" ]; then
-  STRAY_ROLLBACK="$(find "$CORE_ROOT_RESOLVED/data/sql" -type f -name '*twow_voice_rollback*.sql' 2>/dev/null | head -n 1 || true)"
+  STRAY_ROLLBACK="$(find "$CORE_ROOT_RESOLVED/data/sql" -type f -name '*twow_voice_rollback*' 2>/dev/null | head -n 1 || true)"
   if [ -n "$STRAY_ROLLBACK" ]; then
     fail "CRITICAL: Found rollback SQL inside core data/sql/ auto-updater directory: $STRAY_ROLLBACK"
   else
@@ -313,7 +313,7 @@ if [ "$PRINT_SQL" -eq 1 ]; then
   info "Suggested backup + forward SQL migration commands (NOT executed):"
   printf '  # 1. Back up the characters database first:\n'
   printf '  mysqldump --single-transaction -h <db_host> -P <db_port> -u <db_user> -p <characters_db> > "characters_backup_$(date +%%Y%%m%%d_%%H%%M%%S).sql"\n'
-  printf '  # 2. Apply additive forward migration ONLY (NEVER copy 001_twow_voice_rollback.sql into data/sql/):\n'
+  printf '  # 2. Apply additive forward migration ONLY (NEVER copy sql/manual_rollback/001_twow_voice_rollback.sql.manual into data/sql/):\n'
   printf '  mysql -h <db_host> -P <db_port> -u <db_user> -p <characters_db> < "%s"\n' "$INIT_SQL"
 fi
 
