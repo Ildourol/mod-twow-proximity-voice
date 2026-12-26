@@ -28,6 +28,7 @@
 --   V1|STT_LANG_ACK|<effective primary|pair|auto>|<primary>|<secondary_or_none>|<allowAuto 0|1>
 --   V1|PARTY_VOICE_ACK|<effective 0|1>|<default 0|1>
 --   V1|SELF_VOICE_ACK|<effective 0|1>|<default 0|1>
+--   V1|PROX_HUMAN_ACK|<effective 0|1>|<default 0|1>|<forcedGlobal 0|1>
 --   V1|SPATIAL|<routeIdHex>|<distYd>|<bearingRad>
 --   V1|SPATIAL_DROP|<routeIdHex>
 --   V1|TALKER|<routeIdHex>|<guidHex>|<name>
@@ -42,6 +43,7 @@
 --   V1|STT_LANG|<primary|pair|auto>
 --   V1|PARTY_VOICE|<0|1>
 --   V1|SELF_VOICE|<0|1>
+--   V1|PROX_HUMAN|<0|1>
 --   V1|PLAY_ACK|<msgId>|<start|done|fail>
 --
 -- Server policy flag bits (aligned with modules/shared/include/TwowVoice/AddonFrameCodec.hpp):
@@ -61,6 +63,7 @@
 --   4096  POLICY_SERVER_OFFLOAD      server-side STT/TTS offload enabled
 --   8192  POLICY_STT_AUTO_ALL_CHANNELS  allow auto STT to send to all active chat channels (default off)
 --   16384 POLICY_ALLOW_BOT_VOICE     allow bot-hear voice modes beyond players-only (0x4000; fail-closed)
+--   32768 POLICY_HUMAN_VOICE_PROXIMITY  proximity/PTT human-voice-only option supported (0x8000)
 
 TwowVoiceProtocol = {}
 local P = TwowVoiceProtocol
@@ -126,6 +129,7 @@ P.POLICY_MAINTENANCE = 2048
 P.POLICY_SERVER_OFFLOAD = 4096
 P.POLICY_STT_AUTO_ALL_CHANNELS = 8192
 P.POLICY_ALLOW_BOT_VOICE = 16384
+P.POLICY_HUMAN_VOICE_PROXIMITY = 32768
 
 -- Voice line flags (mirrors modules/shared/include/TwowVoice/VoiceProtocol.hpp)
 P.LINE_FLAG_SOUND_ONLY = 16
@@ -203,7 +207,7 @@ P.clockFn = nil
 local CALLBACK_NAMES = {
     "onCaps", "onLine", "onCancel", "onCmdAck", "onConfirmPrompt", "onPromptExpired",
     "onStateChange", "onTicketCap", "onSttResult", "onVoiceModeAck", "onVoicePrefsAck",
-    "onSttLangAck", "onPartyVoiceAck", "onSelfVoiceAck", "onSpatial", "onSpatialDrop", "onTalker", "onSpeaking",
+    "onSttLangAck", "onPartyVoiceAck", "onSelfVoiceAck", "onProxHumanAck", "onSpatial", "onSpatialDrop", "onTalker", "onSpeaking",
 }
 
 function P.NewState()
@@ -223,6 +227,7 @@ function P.NewState()
         lastSttLangAck = nil,
         lastPartyVoiceAck = nil,
         lastSelfVoiceAck = nil,
+        lastProxHumanAck = nil,
         pendingPrompt = nil,
         pending = {},
         dedup = {},
@@ -1531,6 +1536,36 @@ local function handleSelfVoiceAck(parts)
     return true, "self_voice_ack"
 end
 
+local function handleProxHumanAck(parts)
+    -- V1|PROX_HUMAN_ACK|<effective 0|1>|<default 0|1>|<forcedGlobal 0|1>
+    if P.state.protocolMismatch then
+        bump("protocolMismatch")
+        return false, "protocol_mismatch"
+    end
+    if table.getn(parts) ~= 5 then
+        bump("badFormat")
+        return false, "bad_format"
+    end
+    local effRaw = parts[3]
+    local defRaw = parts[4]
+    local forcedRaw = parts[5]
+    if (effRaw ~= "0" and effRaw ~= "1") or (defRaw ~= "0" and defRaw ~= "1") or (forcedRaw ~= "0" and forcedRaw ~= "1") then
+        bump("badFormat")
+        return false, "bad_format"
+    end
+    local ack = {
+        effective = (effRaw == "1"),
+        defaultEnabled = (defRaw == "1"),
+        forcedGlobal = (forcedRaw == "1"),
+        receivedAt = P.Now(),
+    }
+    P.state.lastProxHumanAck = ack
+    bump("handled")
+    invoke("onProxHumanAck", ack, nil)
+    invoke("onStateChange", "prox_human_ack", ack)
+    return true, "prox_human_ack"
+end
+
 local function handleSpatial(parts)
     -- V1|SPATIAL|<routeIdHex>|<distYd>|<bearingRad>
     if P.state.protocolMismatch then
@@ -1878,6 +1913,8 @@ local function dispatchFrame(message, meta, reassembled)
         return handlePartyVoiceAck(parts)
     elseif msgType == "SELF_VOICE_ACK" then
         return handleSelfVoiceAck(parts)
+    elseif msgType == "PROX_HUMAN_ACK" then
+        return handleProxHumanAck(parts)
     elseif msgType == "SPATIAL" then
         return handleSpatial(parts)
     elseif msgType == "SPATIAL_DROP" then
@@ -1996,6 +2033,10 @@ function P.IsBotVoiceAllowedByServer()
     return P.HasPolicyFlag(P.POLICY_ALLOW_BOT_VOICE)
 end
 
+function P.IsHumanVoiceProximitySupported()
+    return P.HasPolicyFlag(P.POLICY_HUMAN_VOICE_PROXIMITY)
+end
+
 function P.IsSttAutoAllChannelsEnabled()
     return P.HasPolicyFlag(P.POLICY_STT_AUTO_ALL_CHANNELS)
 end
@@ -2029,6 +2070,7 @@ function P.GetPolicySnapshot()
         worldChatAudioEnabled = P.IsWorldChatAudioEnabled(),
         sttAutoAllChannelsEnabled = P.IsSttAutoAllChannelsEnabled(),
         allowBotVoice = P.IsBotVoiceAllowedByServer(),
+        humanVoiceProximitySupported = P.IsHumanVoiceProximitySupported(),
     }
 end
 
@@ -2264,6 +2306,23 @@ end
 
 function P.SendSelfVoice(enabled)
     local frame = P.BuildSelfVoice(enabled)
+    if frame == nil then
+        return false, "build_failed"
+    end
+    return P.SendFrame(frame)
+end
+
+function P.BuildProxHuman(enabled)
+    local flag = (enabled == true or enabled == 1) and "1" or "0"
+    local frame = "V1|PROX_HUMAN|" .. flag
+    if not P.ValidateOutboundFrame(frame) then
+        return nil
+    end
+    return frame
+end
+
+function P.SendProxHuman(enabled)
+    local frame = P.BuildProxHuman(enabled)
     if frame == nil then
         return false, "build_failed"
     end

@@ -64,6 +64,8 @@ UI.serverPartyVoice = nil
 UI.partyVoiceSentOnLogin = false
 UI.serverSelfVoice = nil
 UI.selfVoiceSentOnLogin = false
+UI.serverProxHuman = nil
+UI.proxHumanSentOnLogin = false
 UI.talkerMap = {}
 UI.speaking2dMap = {}
 UI.speakerUpdateElapsed = 0
@@ -541,6 +543,8 @@ local function defaultDB()
         voiceMode = "both",
         hideBotChat = true,
         showMySpokenText = false,
+        proxHumanVoices = false,
+        proxHumanVoicesCustom = false,
         spatialCustom = false,
         spatialMinRange = 8,
         spatialMaxRange = 40,
@@ -626,6 +630,12 @@ function UI:InitDB()
     end
     if type(db.showMySpokenText) ~= "boolean" then
         db.showMySpokenText = def.showMySpokenText
+    end
+    if type(db.proxHumanVoices) ~= "boolean" then
+        db.proxHumanVoices = def.proxHumanVoices
+    end
+    if type(db.proxHumanVoicesCustom) ~= "boolean" then
+        db.proxHumanVoicesCustom = def.proxHumanVoicesCustom
     end
     if type(db.spatialCustom) ~= "boolean" then
         db.spatialCustom = def.spatialCustom
@@ -982,7 +992,7 @@ function UI:BuildPanel()
         panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     end
     panel:SetWidth(640)
-    panel:SetHeight(530)
+    panel:SetHeight(550)
     panel:SetBackdrop({
         bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -1015,7 +1025,7 @@ function UI:BuildPanel()
             screenHeight = 768
         end
         local scaleW = (screenWidth - 32) / 640
-        local scaleH = (screenHeight - 32) / 530
+        local scaleH = (screenHeight - 32) / 550
         local scale = math.min(1, scaleW, scaleH)
         if scale > 0 and scale < 1 then
             panel:SetScale(scale)
@@ -1037,7 +1047,7 @@ function UI:BuildPanel()
     end
     content:ClearAllPoints()
     content:SetWidth(616)
-    content:SetHeight(476)
+    content:SetHeight(496)
     content:SetPoint("TOPLEFT", panel, "TOPLEFT", 12, -44)
 
     local closeButton = CreateFrame("Button", nil, panel, "UIPanelCloseButton")
@@ -1097,7 +1107,7 @@ function UI:BuildPanel()
         local page = CreateFrame("Frame", nil, content)
         page:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -60)
         page:SetWidth(616)
-        page:SetHeight(360)
+        page:SetHeight(380)
         self.tabPages[t] = page
     end
 
@@ -1105,7 +1115,7 @@ function UI:BuildPanel()
     -- TAB 1: Voice & PTT
     -- =====================================================================
     local tab1 = self.tabPages[1]
-    local pttCard = makeCard(tab1, "Push-to-Talk & Mic", 0, 0, 302, 360)
+    local pttCard = makeCard(tab1, "Push-to-Talk & Mic", 0, 0, 302, 380)
 
     local pttHold = makeButton(pttCard, "Hold to Talk (PTT)", 12, -32, 174, 28, nil)
     pttHold:SetScript("OnMouseDown", function()
@@ -1175,26 +1185,63 @@ function UI:BuildPanel()
         end,
         "GameFontNormalSmall"
     )
+    self.proxHumanVoicesCheck = makeCheckBox(
+        pttCard,
+        12,
+        -231,
+        "Human voices only (proximity / PTT replies)",
+        248,
+        function(checked)
+            if UI.suppressEvents then
+                return
+            end
+            UI:SetProxHumanVoices(checked)
+        end,
+        "GameFontNormalSmall"
+    )
+    self.proxHumanVoicesCheck:SetScript("OnEnter", function()
+        if GameTooltip == nil then
+            return
+        end
+        GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
+        GameTooltip:ClearLines()
+        GameTooltip:AddLine("Human Voices Only", 1, 0.85, 0.4)
+        if UI.serverProxHuman ~= nil and UI.serverProxHuman.forcedGlobal then
+            GameTooltip:AddLine("Forced ON globally by server (ForceHumanVoices=1).", 1, 0.65, 0.35, 1)
+        elseif not P.IsHumanVoiceProximitySupported() then
+            GameTooltip:AddLine("Server does not advertise policy bit 0x8000.", 0.8, 0.8, 0.8, 1)
+        elseif UI.db ~= nil and UI.db.voiceMode == "players" then
+            GameTooltip:AddLine("Only applies in Players + Bots or Bots Only mode.", 0.8, 0.8, 0.8, 1)
+        else
+            GameTooltip:AddLine("Routes proximity and PTT bot replies through human-voice-only selection.", 0.9, 0.9, 0.9, 1)
+        end
+        GameTooltip:Show()
+    end)
+    self.proxHumanVoicesCheck:SetScript("OnLeave", function()
+        if GameTooltip ~= nil then
+            GameTooltip:Hide()
+        end
+    end)
     self.voiceModeStatusLabel = makeLabel(
         pttCard,
         "Requested: Players + Bots | Effective: Players Only (awaiting_caps)",
         "GameFontHighlightSmall",
         12,
-        -233,
+        -253,
         278,
         22
     )
     self.voiceModeStatusLabel:SetTextColor(0.75, 0.88, 0.96)
 
-    self.sttActionLabel = makeLabel(pttCard, "Speech action: Auto (Active Chat - Say / Party)", "GameFontHighlightSmall", 12, -257, 278, 14)
-    self.lastHeardLabel = makeLabel(pttCard, "Last heard: None yet", "GameFontHighlightSmall", 12, -272, 278, 18)
+    self.sttActionLabel = makeLabel(pttCard, "Speech action: Auto (Active Chat - Say / Party)", "GameFontHighlightSmall", 12, -277, 278, 14)
+    self.lastHeardLabel = makeLabel(pttCard, "Last heard: None yet", "GameFontHighlightSmall", 12, -292, 278, 18)
     self.lastHeardLabel:SetTextColor(0.75, 0.88, 0.96)
 
-    makeLabel(pttCard, "Proximity Voice (Players <= 40 yd)", "GameFontNormal", 12, -293, 278, 14)
-    self.proxOptInBtn = makeButton(pttCard, "Proximity Opt-In", 12, -308, 134, 22, function()
+    makeLabel(pttCard, "Proximity Voice (Players <= 40 yd)", "GameFontNormal", 12, -313, 278, 14)
+    self.proxOptInBtn = makeButton(pttCard, "Proximity Opt-In", 12, -328, 134, 22, function()
         UI:SendProximityOptIn(true)
     end)
-    self.proxOptOutBtn = makeButton(pttCard, "Proximity Opt-Out", 154, -308, 136, 22, function()
+    self.proxOptOutBtn = makeButton(pttCard, "Proximity Opt-Out", 154, -328, 136, 22, function()
         UI:SendProximityOptIn(false)
     end)
     local proxNote = makeLabel(
@@ -1202,13 +1249,13 @@ function UI:BuildPanel()
         "Proximity starts off for privacy. Runs .voice optin on|off.",
         "GameFontNormalSmall",
         12,
-        -332,
+        -352,
         278,
         24
     )
     proxNote:SetTextColor(0.68, 0.72, 0.76)
 
-    local audioCard = makeCard(tab1, "Audio, Target and Scope", 314, 0, 302, 360)
+    local audioCard = makeCard(tab1, "Audio, Target and Scope", 314, 0, 302, 380)
     self.muteCheck = makeCheckBox(audioCard, 12, -32, "Mute voice playback", 250, function(checked)
         if UI.suppressEvents then
             return
@@ -1289,7 +1336,7 @@ function UI:BuildPanel()
     -- TAB 2: Policy & Cloud
     -- =====================================================================
     local tab2 = self.tabPages[2]
-    local policyCard = makeCard(tab2, "Mode and Server Policy", 0, 0, 302, 360)
+    local policyCard = makeCard(tab2, "Mode and Server Policy", 0, 0, 302, 380)
     self.effectiveLabel = makeLabel(policyCard, "Effective mode: Hybrid", "GameFontHighlight", 12, -36, 278, 22)
     self.preferredButton = makeButton(policyCard, "Mode: Hybrid", 12, -62, 160, 22, function()
         UI:OnPreferredModeClick()
@@ -1314,7 +1361,7 @@ function UI:BuildPanel()
     )
     coexistenceNote:SetTextColor(0.68, 0.72, 0.76)
 
-    local cloudCard = makeCard(tab2, "Cloud Audio Consent", 314, 0, 302, 360)
+    local cloudCard = makeCard(tab2, "Cloud Audio Consent", 314, 0, 302, 380)
     self.consentCheck = makeCheckBox(cloudCard, 12, -34, "Allow cloud audio (opt-in)", 256, function(checked)
         if UI.suppressEvents then
             return
@@ -1346,7 +1393,7 @@ function UI:BuildPanel()
     -- TAB 3: Diagnostics
     -- =====================================================================
     local tab3 = self.tabPages[3]
-    local proxRangeCard = makeCard(tab3, "Distance & Live Hearing", 0, 0, 302, 360)
+    local proxRangeCard = makeCard(tab3, "Distance & Live Hearing", 0, 0, 302, 380)
     self.spatialMinLabel = makeLabel(proxRangeCard, "Full-volume distance: 8 yd", "GameFontHighlight", 12, -34, 278, 16)
     self.spatialMinSlider = makeSlider(proxRangeCard, 12, -56, 270, 1, 40, 1, function(value)
         if UI.suppressEvents then
@@ -1416,7 +1463,7 @@ function UI:BuildPanel()
     )
     proxRangeNote:SetTextColor(0.68, 0.72, 0.76)
 
-    local proxInfoCard = makeCard(tab3, "Server Defaults & Precedence", 314, 0, 302, 360)
+    local proxInfoCard = makeCard(tab3, "Server Defaults & Precedence", 314, 0, 302, 380)
     self.proxStatusLabel = makeLabel(proxInfoCard, "Awaiting server defaults...", "GameFontHighlightSmall", 12, -32, 278, 118)
     self.proxResetBtn = makeButton(proxInfoCard, "Reset to Server Defaults", 12, -154, 178, 22, function()
         UI:ResetSpatialPrefsToServer()
@@ -1506,23 +1553,23 @@ function UI:BuildPanel()
     proxPolicyNote:SetTextColor(0.68, 0.72, 0.76)
 
     local tab4 = self.tabPages[4]
-    local diagCard = makeCard(tab4, "Diagnostics", 0, 0, 616, 360)
-    self.diagText = makeLabel(diagCard, "", "GameFontHighlightSmall", 12, -34, 592, 276)
-    self.diagChatBtn = makeButton(diagCard, "Print Diagnostics to Chat", 12, -314, 180, 22, function()
+    local diagCard = makeCard(tab4, "Diagnostics", 0, 0, 616, 380)
+    self.diagText = makeLabel(diagCard, "", "GameFontHighlightSmall", 12, -34, 592, 296)
+    self.diagChatBtn = makeButton(diagCard, "Print Diagnostics to Chat", 12, -334, 180, 22, function()
         UI:PrintDiagnostics()
     end)
-    self.debugToggleBtn = makeButton(diagCard, "Debug Log: OFF", 200, -314, 140, 22, function()
+    self.debugToggleBtn = makeButton(diagCard, "Debug Log: OFF", 200, -334, 140, 22, function()
         UI:ToggleDebug()
     end)
 
     -- Footer controls
-    self.refreshButton = makeButton(content, "Refresh", 0, -424, 96, 22, function()
+    self.refreshButton = makeButton(content, "Refresh", 0, -444, 96, 22, function()
         UI:Refresh()
     end)
-    self.resetButton = makeButton(content, "Reset Prefs", 104, -424, 110, 22, function()
+    self.resetButton = makeButton(content, "Reset Prefs", 104, -444, 110, 22, function()
         UI:ResetPreferences()
     end)
-    self.closeButton = makeButton(content, "Close", 536, -424, 80, 22, function()
+    self.closeButton = makeButton(content, "Close", 536, -444, 80, 22, function()
         UI:Hide()
     end)
     self.hintText = makeLabel(
@@ -1530,7 +1577,7 @@ function UI:BuildPanel()
         "/twv help | ptt | mute | voice players|both|bots | scope <name> | profile <key> | diag | minimap",
         "GameFontNormalSmall",
         0,
-        -452,
+        -472,
         616,
         14
     )
@@ -1915,6 +1962,9 @@ function UI:BuildDiagnosticsLines(eff)
     if P.HasPolicyFlag(P.POLICY_ALLOW_BOT_VOICE) then
         table.insert(flagNames, "ALLOW_BOT_VOICE")
     end
+    if P.HasPolicyFlag(P.POLICY_HUMAN_VOICE_PROXIMITY) then
+        table.insert(flagNames, "HUMAN_VOICE_PROXIMITY")
+    end
     if P.HasPolicyFlag(P.POLICY_CLOUD_AUDIO_OPT_IN) then
         table.insert(flagNames, "CLOUD_OPT_IN")
     end
@@ -1951,6 +2001,16 @@ function UI:BuildDiagnosticsLines(eff)
     add("Party voice: local=" .. (self.db.partyVoiceEnabled and "on" or "off") .. " server=" .. (srvPartyDiag ~= nil and ((srvPartyDiag.enabled and "on" or "off") .. " (default " .. (srvPartyDiag.defaultEnabled and "on" or "off") .. ")") or "awaiting_ack"))
     local srvSelfDiag = self.serverSelfVoice
     add("Self voice: local=" .. (self.db.selfVoiceEnabled and "on" or "off") .. " server=" .. (srvSelfDiag ~= nil and ((srvSelfDiag.enabled and "on" or "off") .. " (default " .. (srvSelfDiag.defaultEnabled and "on" or "off") .. ")") or "awaiting_ack"))
+    local srvHumanDiag = self.serverProxHuman
+    local humanServerStr = "unsupported"
+    if P.IsHumanVoiceProximitySupported() then
+        if srvHumanDiag ~= nil then
+            humanServerStr = (srvHumanDiag.effective and "on" or "off") .. " (default " .. (srvHumanDiag.defaultEnabled and "on" or "off") .. ", forced=" .. (srvHumanDiag.forcedGlobal and "yes" or "no") .. ")"
+        else
+            humanServerStr = "awaiting_ack"
+        end
+    end
+    add("Human voices (prox/PTT): local=" .. (self.db.proxHumanVoices and "on" or "off") .. " server=" .. humanServerStr)
     add("Voice mode: requested=" .. tostring(self.db.voiceMode or "both") .. " effective=" .. tostring(self.effectiveVoiceMode or "players") .. " rev=" .. tostring(self.voiceModeRevision or 0) .. " reason=" .. tostring(self.voiceModeReason or "unknown"))
     add("Selected mode guide: " .. voiceModeHelp(self.db.voiceMode))
     add("Bot voice: ALLOW_BOT_VOICE=" .. (P.IsBotVoiceAllowedByServer() and "true" or "false") .. " hideBotChat=" .. ((self.db.hideBotChat and true or false) and "on" or "off") .. " (proximity voice only) effectiveHideBotChat=" .. ((self.effectiveHideBotChat and true or false) and "on" or "off") .. " showMySpokenText=" .. ((self.db.showMySpokenText and true or false) and "on" or "off"))
@@ -2146,6 +2206,17 @@ function UI:Refresh(cachedStatus)
     if self.showMySpokenTextCheck ~= nil then
         self.showMySpokenTextCheck:SetChecked(self.db.showMySpokenText and true or false)
     end
+    if self.proxHumanVoicesCheck ~= nil then
+        local proxHumanChecked = self.db.proxHumanVoices and true or false
+        if self.serverProxHuman ~= nil then
+            if self.serverProxHuman.forcedGlobal then
+                proxHumanChecked = true
+            elseif not self.db.proxHumanVoicesCustom then
+                proxHumanChecked = self.serverProxHuman.effective and true or false
+            end
+        end
+        self.proxHumanVoicesCheck:SetChecked(proxHumanChecked)
+    end
     self.volumeSlider:SetValue(self.db.volume)
     local dispMin, dispMax, dispHear, dispPan, dispParty, capMax = self:GetEffectiveSpatialDisplay()
     if self.spatialMinSlider ~= nil then
@@ -2239,6 +2310,24 @@ function UI:Refresh(cachedStatus)
         self.showMySpokenTextCheck:SetAlpha(1)
         if self.showMySpokenTextCheck.label ~= nil then
             self.showMySpokenTextCheck.label:SetTextColor(0.92, 0.88, 0.76)
+        end
+    end
+    if self.proxHumanVoicesCheck ~= nil then
+        local proxHumanSupported = P.IsHumanVoiceProximitySupported()
+        local proxHumanForced = (self.serverProxHuman ~= nil and self.serverProxHuman.forcedGlobal == true)
+        local proxHumanCanEdit = (not proxHumanForced) and proxHumanSupported and (requestedMode == "both" or requestedMode == "bots")
+        if proxHumanCanEdit then
+            self.proxHumanVoicesCheck:Enable()
+            self.proxHumanVoicesCheck:SetAlpha(1)
+            if self.proxHumanVoicesCheck.label ~= nil then
+                self.proxHumanVoicesCheck.label:SetTextColor(0.92, 0.88, 0.76)
+            end
+        else
+            self.proxHumanVoicesCheck:Disable()
+            self.proxHumanVoicesCheck:SetAlpha(0.55)
+            if self.proxHumanVoicesCheck.label ~= nil then
+                self.proxHumanVoicesCheck.label:SetTextColor(0.62, 0.64, 0.68)
+            end
         end
     end
 
@@ -3185,6 +3274,8 @@ function UI:ResetPreferences()
     self.db.voiceMode = def.voiceMode
     self.db.hideBotChat = def.hideBotChat
     self.db.showMySpokenText = def.showMySpokenText
+    self.db.proxHumanVoices = def.proxHumanVoices
+    self.db.proxHumanVoicesCustom = def.proxHumanVoicesCustom
     self.db.spatialCustom = def.spatialCustom
     self.db.spatialMinRange = def.spatialMinRange
     self.db.spatialMaxRange = def.spatialMaxRange
@@ -3218,6 +3309,9 @@ function UI:ResetPreferences()
         P.SendSttLang(def.sttLangMode)
         P.SendPartyVoice(true)
         P.SendSelfVoice(true)
+        if P.IsHumanVoiceProximitySupported() and self.serverProxHuman ~= nil and not self.serverProxHuman.forcedGlobal then
+            P.SendProxHuman(self.serverProxHuman.defaultEnabled)
+        end
     end
     self:ApplyLocalSpatialPrefs()
     self:ScheduleVoiceModeSync(self.VOICE_MODE_DEBOUNCE, true)
@@ -3268,6 +3362,7 @@ function UI:PrintHelp()
     self:Chat("/twv lang [primary|pair|auto] - set STT speech language mode (dual aliases pair)")
     self:Chat("/twv voice [players|both|bots] - show or request voice mode (server confirms effective mode)")
     self:Chat("/twv mytext [on|off] - show or hide your spoken text locally in Players + Bots mode")
+    self:Chat("/twv human [on|off] - toggle human voices only for proximity / PTT replies")
     self:Chat("  Players Only: " .. UI.VOICE_MODE_HELP.players)
     self:Chat("  Players + Bots: " .. UI.VOICE_MODE_HELP.both)
     self:Chat("  Bots Only: " .. UI.VOICE_MODE_HELP.bots)
@@ -3390,6 +3485,20 @@ function UI:HandleSlash(msg)
             self:SetShowMySpokenText(not self.db.showMySpokenText)
         else
             self:Chat("Usage: /twv mytext [on|off]")
+        end
+    elseif cmd == "human" then
+        if arg == "on" then
+            self:SetProxHumanVoices(true)
+        elseif arg == "off" then
+            self:SetProxHumanVoices(false)
+        elseif arg == "" then
+            local cur = self.db.proxHumanVoices and true or false
+            if not self.db.proxHumanVoicesCustom and self.serverProxHuman ~= nil then
+                cur = self.serverProxHuman.effective and true or false
+            end
+            self:SetProxHumanVoices(not cur)
+        else
+            self:Chat("Usage: /twv human [on|off]")
         end
     elseif cmd == "prox" then
         if arg == "off" then
@@ -4547,6 +4656,54 @@ function UI:SetSelfVoiceEnabled(enabled)
     return true
 end
 
+function UI:OnProxHumanAckReceived(ack)
+    if type(ack) ~= "table" then
+        return
+    end
+    self.serverProxHuman = ack
+    if self.db == nil then
+        self:InitDB()
+    end
+    if not self.proxHumanSentOnLogin and P.IsHumanVoiceProximitySupported() then
+        self.proxHumanSentOnLogin = true
+        if self.db.proxHumanVoicesCustom and not ack.forcedGlobal and self.db.proxHumanVoices ~= ack.effective then
+            P.SendProxHuman(self.db.proxHumanVoices)
+        end
+    end
+    self:Refresh()
+end
+
+function UI:SetProxHumanVoices(enabled)
+    if self.db == nil then
+        self:InitDB()
+    end
+    if not P.IsHumanVoiceProximitySupported() then
+        self:Chat("Human voices only (proximity / PTT) is not supported by this server (missing policy bit 0x8000).")
+        self:Refresh()
+        return false
+    end
+    if self.serverProxHuman ~= nil and self.serverProxHuman.forcedGlobal then
+        self:Chat("Human voices only is forced globally ON by server policy (ForceHumanVoices=1).")
+        self:Refresh()
+        return false
+    end
+    local nextVal = enabled and true or false
+    self.db.proxHumanVoices = nextVal
+    self.db.proxHumanVoicesCustom = true
+    if P.state.capsReceived then
+        local ok, reason = P.SendProxHuman(nextVal)
+        if ok then
+            self:Chat("Human voices only (proximity / PTT replies): " .. (nextVal and "ON" or "OFF") .. ".")
+        else
+            self:Chat("Human voices only saved locally (" .. (nextVal and "ON" or "OFF") .. "), send failed: " .. tostring(reason) .. ".")
+        end
+    else
+        self:Chat("Human voices only (proximity / PTT replies) saved: " .. (nextVal and "ON" or "OFF") .. " (awaiting server CAPS).")
+    end
+    self:Refresh()
+    return true
+end
+
 function UI:OnVoicePrefsAckReceived(ack)
     if type(ack) ~= "table" then
         return
@@ -4685,6 +4842,9 @@ function UI:OnAddonLoaded()
         onSelfVoiceAck = function(ack)
             UI:OnSelfVoiceAckReceived(ack)
         end,
+        onProxHumanAck = function(ack)
+            UI:OnProxHumanAckReceived(ack)
+        end,
         onSpatial = function(spatial)
             UI:OnSpatialReceived(spatial)
         end,
@@ -4713,6 +4873,8 @@ function UI:OnPlayerLogin()
     self.sttLangSentOnLogin = false
     self.partyVoiceSentOnLogin = false
     self.selfVoiceSentOnLogin = false
+    self.proxHumanSentOnLogin = false
+    self.serverProxHuman = nil
     self:ApplyLocalSpatialPrefs()
     self:InitStaticPopups()
     self:BuildMinimapButton()
