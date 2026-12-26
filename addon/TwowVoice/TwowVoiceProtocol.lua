@@ -1801,6 +1801,13 @@ local function dispatchFrame(message, meta, reassembled)
         bump("badFormat")
         return false, "bad_format"
     end
+    -- Workaround: ClassicAPI.dll / Turtle WoW 1.18.1 doubles `|T` -> `||T`
+    -- (inline texture escape guard) anywhere in addon strings, corrupting
+    -- `V1|TCAP`, `V1|TALKER`, and names starting with `T` (e.g. `|Teresa Palin`).
+    if string.find(message, "||[Tt]") then
+        message = (string.gsub(message, "||([Tt])", "|%1"))
+        len = string.len(message)
+    end
     if reassembled then
         if len > P.MAX_MULTIPART_BYTES then
             bump("oversized")
