@@ -598,10 +598,14 @@ local function defaultDB()
         selfSubtitlesEnabled = true,
         chatSubtitlesEnabled = true,
         multiSubtitlesEnabled = true,
+        subtitlesLocked = false,
         subtitlePoint = nil,
         subtitleRelPoint = nil,
         subtitleX = 0,
         subtitleY = 140,
+        subtitleWidth = 480,
+        subtitleHeight = 0,
+        subtitleFontSize = 12,
         mutedSpeakers = {},
         partyVoiceEnabled = true,
         selfVoiceEnabled = true,
@@ -767,6 +771,9 @@ function UI:InitDB()
     if type(db.multiSubtitlesEnabled) ~= "boolean" then
         db.multiSubtitlesEnabled = def.multiSubtitlesEnabled
     end
+    if type(db.subtitlesLocked) ~= "boolean" then
+        db.subtitlesLocked = def.subtitlesLocked
+    end
     if type(db.subtitlePoint) ~= "string" then
         db.subtitlePoint = nil
     end
@@ -778,6 +785,41 @@ function UI:InitDB()
     end
     if type(db.subtitleY) ~= "number" then
         db.subtitleY = def.subtitleY
+    end
+    if type(db.subtitleWidth) ~= "number" then
+        db.subtitleWidth = def.subtitleWidth
+    else
+        local w = math.floor(db.subtitleWidth + 0.5)
+        if w < 260 then
+            w = 260
+        elseif w > 1000 then
+            w = 1000
+        end
+        db.subtitleWidth = w
+    end
+    if type(db.subtitleHeight) ~= "number" then
+        db.subtitleHeight = def.subtitleHeight
+    else
+        local h = math.floor(db.subtitleHeight + 0.5)
+        if h <= 0 then
+            h = 0
+        elseif h < 48 then
+            h = 48
+        elseif h > 360 then
+            h = 360
+        end
+        db.subtitleHeight = h
+    end
+    if type(db.subtitleFontSize) ~= "number" then
+        db.subtitleFontSize = def.subtitleFontSize
+    else
+        local fs = math.floor(db.subtitleFontSize + 0.5)
+        if fs < 10 then
+            fs = 10
+        elseif fs > 24 then
+            fs = 24
+        end
+        db.subtitleFontSize = fs
     end
     if type(db.mutedSpeakers) ~= "table" then
         db.mutedSpeakers = {}
@@ -1071,7 +1113,7 @@ function UI:BuildPanel()
         panel:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     end
     panel:SetWidth(640)
-    panel:SetHeight(550)
+    panel:SetHeight(586)
     panel:SetBackdrop({
         bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
         edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
@@ -1104,7 +1146,7 @@ function UI:BuildPanel()
             screenHeight = 768
         end
         local scaleW = (screenWidth - 32) / 640
-        local scaleH = (screenHeight - 32) / 550
+        local scaleH = (screenHeight - 32) / 586
         local scale = math.min(1, scaleW, scaleH)
         if scale > 0 and scale < 1 then
             panel:SetScale(scale)
@@ -1126,7 +1168,7 @@ function UI:BuildPanel()
     end
     content:ClearAllPoints()
     content:SetWidth(616)
-    content:SetHeight(496)
+    content:SetHeight(532)
     content:SetPoint("TOPLEFT", panel, "TOPLEFT", 12, -44)
 
     local closeButton = CreateFrame("Button", nil, panel, "UIPanelCloseButton")
@@ -1186,7 +1228,7 @@ function UI:BuildPanel()
         local page = CreateFrame("Frame", nil, content)
         page:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -60)
         page:SetWidth(616)
-        page:SetHeight(380)
+        page:SetHeight(416)
         self.tabPages[t] = page
     end
 
@@ -1297,7 +1339,7 @@ function UI:BuildPanel()
     )
     proxNote:SetTextColor(0.68, 0.72, 0.76)
 
-    local audioCard = makeCard(tab1, "Audio, Channel & Subtitles", 314, 0, 302, 396)
+    local audioCard = makeCard(tab1, "Audio, Channel & Subtitles", 314, 0, 302, 414)
     self.muteCheck = makeCheckBox(audioCard, 12, -32, "Mute voice playback", 250, function(checked)
         if UI.suppressEvents then
             return
@@ -1414,7 +1456,16 @@ function UI:BuildPanel()
         end
     end)
 
-    makeLabel(audioCard, "Subtitles", "GameFontNormal", 12, -292, 278, 16)
+    makeLabel(audioCard, "Subtitles", "GameFontNormal", 12, -292, 92, 16)
+    self.subtitleFontLabel = makeLabel(audioCard, "Font: 12", "GameFontHighlightSmall", 120, -292, 86, 16)
+    self.subtitleFontDecBtn = makeButton(audioCard, "-", 212, -288, 34, 20, function()
+        local cur = (UI.db ~= nil and UI.db.subtitleFontSize) or 12
+        UI:SetSubtitleFontSize(cur - 1)
+    end)
+    self.subtitleFontIncBtn = makeButton(audioCard, "+", 250, -288, 34, 20, function()
+        local cur = (UI.db ~= nil and UI.db.subtitleFontSize) or 12
+        UI:SetSubtitleFontSize(cur + 1)
+    end)
     self.subtitlesEnabledCheck = makeCheckBox(
         audioCard,
         12,
@@ -1460,7 +1511,7 @@ function UI:BuildPanel()
     self.multiSubtitlesEnabledCheck = makeCheckBox(
         audioCard,
         12,
-        -366,
+        -364,
         "Stack multiple speakers (up to 4)",
         256,
         function(checked)
@@ -1468,6 +1519,20 @@ function UI:BuildPanel()
                 return
             end
             UI:SetMultiSubtitlesEnabled(checked)
+        end,
+        "GameFontNormalSmall"
+    )
+    self.subtitlesLockedCheck = makeCheckBox(
+        audioCard,
+        12,
+        -382,
+        "Lock subtitle window (hide resize grip)",
+        256,
+        function(checked)
+            if UI.suppressEvents then
+                return
+            end
+            UI:SetSubtitlesLocked(checked)
         end,
         "GameFontNormalSmall"
     )
@@ -1703,13 +1768,13 @@ function UI:BuildPanel()
     end)
 
     -- Footer controls
-    self.refreshButton = makeButton(content, "Refresh", 0, -444, 96, 22, function()
+    self.refreshButton = makeButton(content, "Refresh", 0, -480, 96, 22, function()
         UI:Refresh()
     end)
-    self.resetButton = makeButton(content, "Reset Prefs", 104, -444, 110, 22, function()
+    self.resetButton = makeButton(content, "Reset Prefs", 104, -480, 110, 22, function()
         UI:ResetPreferences()
     end)
-    self.closeButton = makeButton(content, "Close", 536, -444, 80, 22, function()
+    self.closeButton = makeButton(content, "Close", 536, -480, 80, 22, function()
         UI:Hide()
     end)
     self.hintText = makeLabel(
@@ -1717,7 +1782,7 @@ function UI:BuildPanel()
         "/twv help | ptt | mute | voice players|both|bots | scope <name> | profile <key> | diag | minimap",
         "GameFontNormalSmall",
         0,
-        -472,
+        -508,
         616,
         14
     )
@@ -2220,8 +2285,8 @@ function UI:BuildDiagnosticsLines(eff)
     else
         add("Text fallback: no")
     end
-    add("Subtitle box: left-click drag to move | right-click skip line | Shift+right-click mute speaker")
-    add("Subtitle cmds: /twv testsubtitle | /twv subtitlesreset | /twv subtitles | /twv multisubtitles on|off|toggle")
+    add("Subtitle box: left-click drag to move | bottom-left grip to resize | right-click skip | Shift+right-click mute")
+    add("Subtitle cmds: /twv testsubtitle | /twv subtitlesreset | /twv subtitlefont <10-24> | /twv subtitleslock [on|off|toggle]")
     return lines
 end
 
@@ -2375,6 +2440,13 @@ function UI:Refresh(cachedStatus)
     if self.multiSubtitlesEnabledCheck ~= nil then
         self.multiSubtitlesEnabledCheck:SetChecked(self.db.multiSubtitlesEnabled and true or false)
     end
+    if self.subtitlesLockedCheck ~= nil then
+        self.subtitlesLockedCheck:SetChecked(self.db.subtitlesLocked and true or false)
+    end
+    if self.subtitleFontLabel ~= nil then
+        self.subtitleFontLabel:SetText("Font: " .. tostring(self.db.subtitleFontSize or 12))
+    end
+    self:ApplySubtitleLockState()
     if self.selfSubtitlesEnabledCheck ~= nil then
         if self.db.subtitlesEnabled then
             self.selfSubtitlesEnabledCheck:Enable()
@@ -3211,7 +3283,9 @@ function UI:SetSubtitlesEnabled(enabled)
     end
     self.db.subtitlesEnabled = enabled and true or false
     if not self.db.subtitlesEnabled then
-        self:HideSubtitle()
+        self:HideSubtitle(true)
+    elseif not self.db.subtitlesLocked then
+        self:RenderSubtitles()
     end
     self:Chat("Subtitles " .. (self.db.subtitlesEnabled and "enabled." or "disabled."))
     self:Refresh()
@@ -3249,6 +3323,86 @@ function UI:SetMultiSubtitlesEnabled(enabled)
     end
     self:Chat("Multi-speaker stacked subtitles " .. (nextVal and "enabled (up to 4 lines)." or "disabled (single line)."))
     self:Refresh()
+end
+
+function UI:SetSubtitlesLocked(locked)
+    if self.db == nil then
+        self:InitDB()
+    end
+    self.db.subtitlesLocked = locked and true or false
+    self:ApplySubtitleLockState()
+    if self.db.subtitlesLocked then
+        if self.subtitleEntries == nil or table.getn(self.subtitleEntries) == 0 then
+            self:HideSubtitle(true)
+        else
+            self:RenderSubtitles()
+        end
+    elseif self.db.subtitlesEnabled then
+        self:RenderSubtitles()
+    end
+    self:Chat("Subtitle window " .. (self.db.subtitlesLocked and "locked (drag & resize disabled, auto-hides when idle)." or "unlocked (stays visible so you can move & resize)."))
+    self:Refresh()
+end
+
+function UI:SetSubtitleFontSize(size)
+    if self.db == nil then
+        self:InitDB()
+    end
+    local n = tonumber(size)
+    if n == nil then
+        self:Chat("Usage: /twv subtitlefont <10-24|+|-|reset> (current: " .. tostring(self.db.subtitleFontSize or 12) .. ")")
+        return false
+    end
+    local clamped = math.floor(n + 0.5)
+    if clamped < 10 then
+        clamped = 10
+    elseif clamped > 24 then
+        clamped = 24
+    end
+    self.db.subtitleFontSize = clamped
+    self:ApplySubtitleLayout()
+    self:Chat("Subtitle font size set to " .. tostring(clamped) .. ".")
+    self:Refresh()
+    return true
+end
+
+function UI:SetSubtitleSize(width, height)
+    if self.db == nil then
+        self:InitDB()
+    end
+    local wNum = tonumber(width)
+    if wNum == nil then
+        self:Chat("Usage: /twv subtitlesize <260-1000> [0|48-360] | reset")
+        return false
+    end
+    local w = math.floor(wNum + 0.5)
+    if w < 260 then
+        w = 260
+    elseif w > 1000 then
+        w = 1000
+    end
+    self.db.subtitleWidth = w
+    if height ~= nil then
+        local hNum = tonumber(height)
+        if hNum == nil or hNum <= 0 then
+            self.db.subtitleHeight = 0
+        else
+            local h = math.floor(hNum + 0.5)
+            if h < 48 then
+                h = 48
+            elseif h > 360 then
+                h = 360
+            end
+            self.db.subtitleHeight = h
+        end
+    end
+    if self.subtitleFrame ~= nil then
+        self.subtitleFrame:SetWidth(self.db.subtitleWidth)
+    end
+    self:ApplySubtitleLayout()
+    local hText = (self.db.subtitleHeight and self.db.subtitleHeight > 0) and tostring(self.db.subtitleHeight) or "auto"
+    self:Chat("Subtitle size set to " .. tostring(self.db.subtitleWidth) .. " x " .. hText .. ".")
+    return true
 end
 
 function UI:SetScope(scope)
@@ -3666,7 +3820,7 @@ function UI:ResetPreferences()
     self.db.selfSubtitlesEnabled = def.selfSubtitlesEnabled
     self.db.chatSubtitlesEnabled = def.chatSubtitlesEnabled
     self.db.multiSubtitlesEnabled = def.multiSubtitlesEnabled
-    self:ResetSubtitlePosition()
+    self:ResetSubtitleLayout()
     self.voicePrefsPendingSyncAt = nil
     self.db.panelPoint = nil
     self.db.panelRelPoint = nil
@@ -3774,7 +3928,10 @@ function UI:PrintHelp()
     self:Chat("/twv selfsubtitles [on|off|toggle] - show/hide your own spoken/typed subtitles")
     self:Chat("/twv chatsubtitles [on|off|toggle] - show/hide subtitles for normal visible chat")
     self:Chat("/twv testsubtitle - show a sample movable subtitle box")
-    self:Chat("/twv subtitlesreset - reset subtitle box position to default")
+    self:Chat("/twv subtitlefont <10-24|+|-|reset> - set subtitle font size")
+    self:Chat("/twv subtitlesize <width> [height] | reset - set subtitle box dimensions")
+    self:Chat("/twv subtitleslock [on|off|toggle] - lock or unlock subtitle move & resize grip")
+    self:Chat("/twv subtitlesreset - reset subtitle box position, size, font, and lock")
     self:Chat("/twv mutespeaker <name|guid> | /twv unmutespeaker <name|guid> | /twv mutedlist")
     self:Chat("/twv refresh | /twv reset | /twv hide")
 end
@@ -4139,8 +4296,46 @@ function UI:HandleSlash(msg)
             self:ShowSubtitleForLine("Sample Speaker 2", "", { text = "Each speaker gets their own colored row and timer.", scope = "npc" })
         end
     elseif cmd == "subtitlesreset" then
-        self:ResetSubtitlePosition()
-        self:Chat("Subtitle window position reset to default.")
+        self:ResetSubtitleLayout()
+        self:Chat("Subtitle window position, size, font, and lock reset to default.")
+        self:Refresh()
+    elseif cmd == "subtitlefont" then
+        if arg == "reset" then
+            self:SetSubtitleFontSize(12)
+        elseif arg == "+" or arg == "up" then
+            self:SetSubtitleFontSize((self.db.subtitleFontSize or 12) + 1)
+        elseif arg == "-" or arg == "down" then
+            self:SetSubtitleFontSize((self.db.subtitleFontSize or 12) - 1)
+        elseif arg == "" then
+            self:Chat("Subtitle font size: " .. tostring(self.db.subtitleFontSize or 12) .. " (range 10-24). Usage: /twv subtitlefont <10-24|+|-|reset>")
+        else
+            self:SetSubtitleFontSize(arg)
+        end
+    elseif cmd == "subtitlesize" then
+        local _, _, wRaw, hRaw = string.find(trimmed, "^%S+%s+(%S+)%s*(%S*)$")
+        if wRaw == "reset" then
+            self.db.subtitleWidth = 480
+            self.db.subtitleHeight = 0
+            if self.subtitleFrame ~= nil then
+                self.subtitleFrame:SetWidth(480)
+            end
+            self:ApplySubtitleLayout()
+            self:Chat("Subtitle size reset to 480 x auto.")
+        elseif wRaw == nil or wRaw == "" then
+            local hText = (self.db.subtitleHeight and self.db.subtitleHeight > 0) and tostring(self.db.subtitleHeight) or "auto"
+            self:Chat("Subtitle size: " .. tostring(self.db.subtitleWidth or 480) .. " x " .. hText .. ". Usage: /twv subtitlesize <260-1000> [0|48-360] | reset")
+        else
+            local hArg = (hRaw ~= nil and hRaw ~= "") and hRaw or nil
+            self:SetSubtitleSize(wRaw, hArg)
+        end
+    elseif cmd == "subtitleslock" then
+        if arg == "on" or arg == "lock" then
+            self:SetSubtitlesLocked(true)
+        elseif arg == "off" or arg == "unlock" then
+            self:SetSubtitlesLocked(false)
+        else
+            self:SetSubtitlesLocked(not self.db.subtitlesLocked)
+        end
     elseif cmd == "mutespeaker" then
         local _, _, targetRaw = string.find(trimmed, "^%S+%s+(.+)$")
         if targetRaw == nil or targetRaw == "" then
@@ -4490,17 +4685,133 @@ function UI:SaveSubtitlePosition()
     end
 end
 
-function UI:ResetSubtitlePosition()
+function UI:SaveSubtitleGeometry()
+    if self.subtitleFrame == nil or self.db == nil then
+        return
+    end
+    self:SaveSubtitlePosition()
+    local w = math.floor((tonumber(self.subtitleFrame:GetWidth()) or 480) + 0.5)
+    if w < 260 then
+        w = 260
+    elseif w > 1000 then
+        w = 1000
+    end
+    self.db.subtitleWidth = w
+    local h = math.floor((tonumber(self.subtitleFrame:GetHeight()) or 48) + 0.5)
+    if h < 48 then
+        h = 48
+    elseif h > 360 then
+        h = 360
+    end
+    self.db.subtitleHeight = h
+end
+
+function UI:ApplySubtitleLockState()
+    if self.subtitleFrame == nil then
+        return
+    end
+    local locked = (self.db ~= nil and self.db.subtitlesLocked) and true or false
+    if self.subtitleFrame.resizeGrip ~= nil then
+        if locked then
+            self.subtitleFrame.resizeGrip:Hide()
+        else
+            self.subtitleFrame.resizeGrip:Show()
+        end
+    end
+end
+
+function UI:UpdateSubtitleRowWidths(frameWidth)
+    local f = self.subtitleFrame
+    if f == nil or f.rows == nil then
+        return
+    end
+    local w = tonumber(frameWidth) or tonumber(f:GetWidth()) or 480
+    local textW = w - 20
+    if textW < 120 then
+        textW = 120
+    end
+    for i = 1, self.MAX_SUBTITLE_LINES do
+        local row = f.rows[i]
+        if row ~= nil then
+            if row.speakerText ~= nil then
+                row.speakerText:SetWidth(textW)
+            end
+            if row.bodyText ~= nil then
+                row.bodyText:SetWidth(textW)
+            end
+        end
+    end
+end
+
+function UI:ApplySubtitleLayout()
+    local f = self.subtitleFrame
+    if f == nil then
+        return
+    end
+    local w = 480
+    local fontSize = 12
+    if self.db ~= nil then
+        w = tonumber(self.db.subtitleWidth) or 480
+        if w < 260 then
+            w = 260
+        elseif w > 1000 then
+            w = 1000
+        end
+        fontSize = tonumber(self.db.subtitleFontSize) or 12
+        if fontSize < 10 then
+            fontSize = 10
+        elseif fontSize > 24 then
+            fontSize = 24
+        end
+    end
+    if not f.isResizing then
+        f:SetWidth(w)
+    end
+    self:UpdateSubtitleRowWidths(f:GetWidth())
+    if f.rows ~= nil then
+        for i = 1, self.MAX_SUBTITLE_LINES do
+            local row = f.rows[i]
+            if row ~= nil then
+                if row.speakerText ~= nil then
+                    local spFont, _, spFlags = row.speakerText:GetFont()
+                    row.speakerText:SetFont(spFont or "Fonts\\FRIZQT__.TTF", fontSize, spFlags)
+                end
+                if row.bodyText ~= nil then
+                    local bdFont, _, bdFlags = row.bodyText:GetFont()
+                    row.bodyText:SetFont(bdFont or "Fonts\\FRIZQT__.TTF", fontSize, bdFlags)
+                end
+            end
+        end
+    end
+    self:ApplySubtitleLockState()
+    if f:IsShown() then
+        self:RenderSubtitles()
+    end
+end
+
+function UI:ResetSubtitleLayout()
+    local def = defaultDB()
     if self.db ~= nil then
         self.db.subtitlePoint = nil
         self.db.subtitleRelPoint = nil
-        self.db.subtitleX = 0
-        self.db.subtitleY = 140
+        self.db.subtitleX = def.subtitleX
+        self.db.subtitleY = def.subtitleY
+        self.db.subtitleWidth = def.subtitleWidth
+        self.db.subtitleHeight = def.subtitleHeight
+        self.db.subtitleFontSize = def.subtitleFontSize
+        self.db.subtitlesLocked = def.subtitlesLocked
     end
     if self.subtitleFrame ~= nil then
         self.subtitleFrame:ClearAllPoints()
-        self.subtitleFrame:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 140)
+        self.subtitleFrame:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, def.subtitleY)
+        self.subtitleFrame:SetWidth(def.subtitleWidth)
+        self.subtitleFrame:SetHeight(48)
+        self:ApplySubtitleLayout()
     end
+end
+
+function UI:ResetSubtitlePosition()
+    self:ResetSubtitleLayout()
 end
 
 UI.MAX_SUBTITLE_LINES = 4
@@ -4549,9 +4860,27 @@ function UI:GetOrCreateSubtitleFrame()
     if self.subtitleFrame ~= nil then
         return self.subtitleFrame
     end
+    local savedW = 480
+    local savedH = 0
+    if self.db ~= nil then
+        savedW = tonumber(self.db.subtitleWidth) or 480
+        if savedW < 260 then
+            savedW = 260
+        elseif savedW > 1000 then
+            savedW = 1000
+        end
+        savedH = tonumber(self.db.subtitleHeight) or 0
+        if savedH <= 0 then
+            savedH = 0
+        elseif savedH < 48 then
+            savedH = 48
+        elseif savedH > 360 then
+            savedH = 360
+        end
+    end
     local f = CreateFrame("Frame", "TwowVoiceSubtitleFrame", UIParent)
-    f:SetWidth(500)
-    f:SetHeight(48)
+    f:SetWidth(savedW)
+    f:SetHeight(savedH > 0 and savedH or 48)
     f:ClearAllPoints()
     if self.db ~= nil and type(self.db.subtitlePoint) == "string" and self.db.subtitlePoint ~= "" then
         f:SetPoint(self.db.subtitlePoint, UIParent, self.db.subtitleRelPoint or self.db.subtitlePoint, self.db.subtitleX or 0, self.db.subtitleY or 140)
@@ -4560,6 +4889,15 @@ function UI:GetOrCreateSubtitleFrame()
     end
     f:SetFrameStrata("MEDIUM")
     f:SetMovable(true)
+    if f.SetResizable ~= nil then
+        f:SetResizable(true)
+    end
+    if f.SetMinResize ~= nil then
+        f:SetMinResize(260, 48)
+    end
+    if f.SetMaxResize ~= nil then
+        f:SetMaxResize(1000, 360)
+    end
     if f.SetClampedToScreen ~= nil then
         f:SetClampedToScreen(true)
     end
@@ -4576,19 +4914,23 @@ function UI:GetOrCreateSubtitleFrame()
     f:SetBackdropColor(0.05, 0.05, 0.08, 0.88)
     f:SetBackdropBorderColor(0.65, 0.55, 0.3, 0.9)
     f.rows = {}
+    local textWidth = savedW - 20
+    if textWidth < 120 then
+        textWidth = 120
+    end
     for i = 1, self.MAX_SUBTITLE_LINES do
         local row = {}
         local yTop = -8 - (i - 1) * 34
         local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         title:SetPoint("TOPLEFT", f, "TOPLEFT", 10, yTop)
-        title:SetWidth(480)
+        title:SetWidth(textWidth)
         title:SetJustifyH("LEFT")
         title:SetTextColor(1.0, 0.82, 0.2)
         title:Hide()
         row.speakerText = title
         local body = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         body:SetPoint("TOPLEFT", f, "TOPLEFT", 10, yTop - 13)
-        body:SetWidth(480)
+        body:SetWidth(textWidth)
         body:SetJustifyH("LEFT")
         body:SetTextColor(0.95, 0.95, 0.95)
         body:Hide()
@@ -4597,7 +4939,92 @@ function UI:GetOrCreateSubtitleFrame()
     end
     f.speakerText = f.rows[1].speakerText
     f.bodyText = f.rows[1].bodyText
+
+    local grip = CreateFrame("Button", nil, f)
+    grip:SetWidth(16)
+    grip:SetHeight(16)
+    grip:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 3, 3)
+    grip:EnableMouse(true)
+    if grip.SetFrameLevel ~= nil and f.GetFrameLevel ~= nil then
+        grip:SetFrameLevel(f:GetFrameLevel() + 2)
+    end
+    local gripBg = grip:CreateTexture(nil, "BACKGROUND")
+    gripBg:SetAllPoints(grip)
+    gripBg:SetTexture(0.08, 0.08, 0.12, 0.72)
+    local gripV = grip:CreateTexture(nil, "OVERLAY")
+    gripV:SetWidth(2)
+    gripV:SetHeight(12)
+    gripV:SetPoint("BOTTOMLEFT", grip, "BOTTOMLEFT", 1, 1)
+    gripV:SetTexture(0.95, 0.82, 0.35, 0.92)
+    local gripH = grip:CreateTexture(nil, "OVERLAY")
+    gripH:SetWidth(12)
+    gripH:SetHeight(2)
+    gripH:SetPoint("BOTTOMLEFT", grip, "BOTTOMLEFT", 1, 1)
+    gripH:SetTexture(0.95, 0.82, 0.35, 0.92)
+    local gripDot1 = grip:CreateTexture(nil, "OVERLAY")
+    gripDot1:SetWidth(2)
+    gripDot1:SetHeight(2)
+    gripDot1:SetPoint("BOTTOMLEFT", grip, "BOTTOMLEFT", 5, 5)
+    gripDot1:SetTexture(0.95, 0.82, 0.35, 0.92)
+    local gripDot2 = grip:CreateTexture(nil, "OVERLAY")
+    gripDot2:SetWidth(2)
+    gripDot2:SetHeight(2)
+    gripDot2:SetPoint("BOTTOMLEFT", grip, "BOTTOMLEFT", 8, 5)
+    gripDot2:SetTexture(0.95, 0.82, 0.35, 0.92)
+    local gripDot3 = grip:CreateTexture(nil, "OVERLAY")
+    gripDot3:SetWidth(2)
+    gripDot3:SetHeight(2)
+    gripDot3:SetPoint("BOTTOMLEFT", grip, "BOTTOMLEFT", 5, 8)
+    gripDot3:SetTexture(0.95, 0.82, 0.35, 0.92)
+    grip:SetAlpha(0.85)
+    grip:SetScript("OnEnter", function()
+        this:SetAlpha(1.0)
+        if GameTooltip ~= nil then
+            GameTooltip:SetOwner(this, "ANCHOR_TOPLEFT")
+            GameTooltip:ClearLines()
+            GameTooltip:AddLine("Resize Subtitle Box", 1, 0.85, 0.4)
+            GameTooltip:AddLine("Drag to resize width & height.", 0.9, 0.9, 0.9, 1)
+            GameTooltip:Show()
+        end
+    end)
+    grip:SetScript("OnLeave", function()
+        this:SetAlpha(0.85)
+        if GameTooltip ~= nil then
+            GameTooltip:Hide()
+        end
+    end)
+    grip:SetScript("OnMouseDown", function()
+        if arg1 == "LeftButton" then
+            if UI.db ~= nil and UI.db.subtitlesLocked then
+                return
+            end
+            f.isResizing = true
+            f:StartSizing("BOTTOMLEFT")
+        end
+    end)
+    grip:SetScript("OnMouseUp", function()
+        if f.isResizing then
+            f.isResizing = false
+            f:StopMovingOrSizing()
+            UI:SaveSubtitleGeometry()
+            UI:ApplySubtitleLayout()
+        end
+    end)
+    grip:SetScript("OnHide", function()
+        if f.isResizing then
+            f.isResizing = false
+            f:StopMovingOrSizing()
+        end
+    end)
+    f.resizeGrip = grip
+
+    f:SetScript("OnSizeChanged", function()
+        UI:UpdateSubtitleRowWidths(this:GetWidth())
+    end)
     f:SetScript("OnDragStart", function()
+        if UI.db ~= nil and UI.db.subtitlesLocked then
+            return
+        end
         this:StartMoving()
     end)
     f:SetScript("OnDragStop", function()
@@ -4616,45 +5043,135 @@ function UI:GetOrCreateSubtitleFrame()
     end)
     f:Hide()
     self.subtitleFrame = f
+    self:ApplySubtitleLayout()
     return f
 end
 
 function UI:RenderSubtitles()
     local entries = self.subtitleEntries
-    if entries == nil or table.getn(entries) == 0 then
-        self:HideSubtitle()
+    local hasEntries = (entries ~= nil and table.getn(entries) > 0)
+    local unlockedPreview = (not hasEntries) and self.db ~= nil and self.db.subtitlesEnabled and (not self.db.subtitlesLocked)
+    if not hasEntries and not unlockedPreview then
+        self:HideSubtitle(true)
         return
     end
     local f = self:GetOrCreateSubtitleFrame()
+    if unlockedPreview then
+        local fontSize = (self.db ~= nil and tonumber(self.db.subtitleFontSize)) or 12
+        if fontSize < 10 then
+            fontSize = 10
+        elseif fontSize > 24 then
+            fontSize = 24
+        end
+        local speakerOffset = math.max(13, fontSize + 3)
+        local minRowHeight = math.max(34, fontSize * 2 + 12)
+        self.currentSubtitleSpeaker = ""
+        self.currentSubtitleGuid = ""
+        self.currentSubtitleTextLower = ""
+        local previewCol = SUBTITLE_SCOPE_COLORS.npc
+        f:SetBackdropBorderColor(previewCol[1], previewCol[2], previewCol[3], 0.95)
+        self:UpdateSubtitleRowWidths(f:GetWidth())
+        local row1 = f.rows[1]
+        if row1 ~= nil then
+            row1.speakerText:ClearAllPoints()
+            row1.speakerText:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -8)
+            row1.speakerText:SetTextColor(previewCol[1], previewCol[2], previewCol[3])
+            row1.speakerText:SetText("Subtitles (unlocked)")
+            row1.bodyText:ClearAllPoints()
+            row1.bodyText:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -8 - speakerOffset)
+            row1.bodyText:SetText("Drag to move | bottom-left grip to resize")
+            row1.speakerText:Show()
+            row1.bodyText:Show()
+            local bodyH = 0
+            if row1.bodyText.GetHeight ~= nil then
+                bodyH = tonumber(row1.bodyText:GetHeight()) or 0
+            end
+            local rowH = math.max(minRowHeight, speakerOffset + bodyH + 6)
+            local autoHeight = math.max(48, rowH + 16)
+            local savedMinHeight = (self.db ~= nil and tonumber(self.db.subtitleHeight)) or 0
+            if savedMinHeight <= 0 then
+                savedMinHeight = 0
+            end
+            if not f.isResizing then
+                f:SetHeight(math.max(autoHeight, savedMinHeight))
+            end
+        end
+        for i = 2, self.MAX_SUBTITLE_LINES do
+            local r = f.rows[i]
+            if r ~= nil then
+                r.speakerText:Hide()
+                r.bodyText:Hide()
+            end
+        end
+        self:ApplySubtitleLockState()
+        f:Show()
+        return
+    end
     local count = table.getn(entries)
     if count > self.MAX_SUBTITLE_LINES then
         count = self.MAX_SUBTITLE_LINES
     end
+    local fontSize = (self.db ~= nil and tonumber(self.db.subtitleFontSize)) or 12
+    if fontSize < 10 then
+        fontSize = 10
+    elseif fontSize > 24 then
+        fontSize = 24
+    end
+    local speakerOffset = math.max(13, fontSize + 3)
+    local minRowHeight = math.max(34, fontSize * 2 + 12)
     local latest = entries[count]
     local latestCol = (latest ~= nil and latest.col) or SUBTITLE_SCOPE_COLORS.npc
     f:SetBackdropBorderColor(latestCol[1], latestCol[2], latestCol[3], 0.95)
+    self:UpdateSubtitleRowWidths(f:GetWidth())
+    local yCursor = -8
     for i = 1, self.MAX_SUBTITLE_LINES do
         local row = f.rows[i]
         if i <= count then
             local e = entries[i]
             local col = e.col or SUBTITLE_SCOPE_COLORS.npc
+            row.speakerText:ClearAllPoints()
+            row.speakerText:SetPoint("TOPLEFT", f, "TOPLEFT", 10, yCursor)
             row.speakerText:SetTextColor(col[1], col[2], col[3])
             row.speakerText:SetText(safeChatText(e.label))
+            row.bodyText:ClearAllPoints()
+            row.bodyText:SetPoint("TOPLEFT", f, "TOPLEFT", 10, yCursor - speakerOffset)
             row.bodyText:SetText(safeChatText(e.text))
             row.speakerText:Show()
             row.bodyText:Show()
+            local bodyH = 0
+            if row.bodyText.GetHeight ~= nil then
+                bodyH = tonumber(row.bodyText:GetHeight()) or 0
+            end
+            local rowH = math.max(minRowHeight, speakerOffset + bodyH + 6)
+            yCursor = yCursor - rowH
         else
             row.speakerText:Hide()
             row.bodyText:Hide()
         end
     end
-    f:SetHeight(16 + count * 34)
+    local autoHeight = math.max(48, math.abs(yCursor) + 8)
+    local savedMinHeight = (self.db ~= nil and tonumber(self.db.subtitleHeight)) or 0
+    if savedMinHeight <= 0 then
+        savedMinHeight = 0
+    end
+    local finalHeight = math.max(autoHeight, savedMinHeight)
+    if not f.isResizing then
+        f:SetHeight(finalHeight)
+    end
+    self:ApplySubtitleLockState()
     f:Show()
 end
 
-function UI:HideSubtitle()
+function UI:HideSubtitle(forceHide)
     self.subtitleExpiresAt = 0
     self.subtitleEntries = {}
+    self.currentSubtitleSpeaker = ""
+    self.currentSubtitleGuid = ""
+    self.currentSubtitleTextLower = ""
+    if not forceHide and self.db ~= nil and self.db.subtitlesEnabled and (not self.db.subtitlesLocked) then
+        self:RenderSubtitles()
+        return
+    end
     if self.subtitleFrame ~= nil then
         self.subtitleFrame:Hide()
     end
@@ -5955,6 +6472,9 @@ function UI:OnPlayerLogin()
     self:InitStaticPopups()
     self:BuildMinimapButton()
     self:BuildPanel()
+    if self.db.subtitlesEnabled and not self.db.subtitlesLocked then
+        self:RenderSubtitles()
+    end
     self:ApplyEffectiveVoiceMode("players", "awaiting_caps", false)
     self:ScheduleVoiceModeSync(self.VOICE_MODE_CAPS_DELAY, true)
     self:Refresh()
