@@ -203,7 +203,7 @@ function C.EnsureNativeAdapter()
     adapter.Build = C.BRIDGE_BUILD
     adapter.Native = true
     adapter._muted = false
-    adapter._volume = 80
+    adapter._volume = 100
     adapter._scope = "say"
     adapter._profile = "auto"
     adapter._cloudConsent = false
@@ -249,7 +249,7 @@ function C.EnsureNativeAdapter()
             txPackets = tonumber(txPkts) or 0,
             rxPackets = tonumber(rxPkts) or 0,
             stt = { available = sttAvailable, loaded = sttAvailable, model = "whisper-base-q8_0" },
-            tts = { available = ttsAvailable, loaded = ttsAvailable, model = "pocket-tts-en-int8-2026-01-26" },
+            tts = { available = ttsAvailable, loaded = ttsAvailable, model = "vits-spoken-players-en" },
             proximity = { available = proxAvailable, loaded = proxAvailable },
             profiles = profiles,
         }

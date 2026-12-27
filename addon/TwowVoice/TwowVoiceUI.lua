@@ -16,11 +16,42 @@ BINDING_NAME_TWOWVOICE_PTT_HOLD = "Push-to-Talk (Hold)"
 BINDING_NAME_TWOWVOICE_PTT_TOGGLE = "Toggle Push-to-Talk"
 BINDING_NAME_TWOWVOICE_TOGGLE_PANEL = "Toggle Voice Panel"
 BINDING_NAME_TWOWVOICE_TOGGLE_MUTE = "Mute / Unmute Playback"
+BINDING_NAME_TWOWVOICE_SKIP_LINE = "Skip Current Voice Line"
 
 UI.ADDON_NAME = "TwowVoice"
 UI.VERSION = "0.2.0"
 UI.DEFAULT_SCOPE = "party"
 UI.SCOPES = P.SCOPE_LIST
+UI.BUILTIN_PIPER_PROFILES = {
+    "human_male",
+    "human_female",
+    "dwarf_male",
+    "dwarf_female",
+    "nightelf_male",
+    "nightelf_female",
+    "gnome_male",
+    "gnome_female",
+    "orc_male",
+    "orc_female",
+    "undead_male",
+    "undead_female",
+    "tauren_male",
+    "tauren_female",
+    "troll_male",
+    "troll_female",
+    "bloodelf_male",
+    "bloodelf_female",
+    "goblin_male",
+    "goblin_female",
+    "draenei_male",
+    "draenei_female",
+    "worgen_male",
+    "worgen_female",
+    "pandaren_male",
+    "pandaren_female",
+    "leaders",
+    "murloc",
+}
 UI.PRESET_LIST = { "hybrid", "cloud", "custom" }
 UI.STT_ACTIONS = { "auto" }
 UI.MINIMAP_ICON = "Interface\\AddOns\\TwowVoice\\Textures\\MicIcon"
@@ -71,6 +102,11 @@ UI.speaking2dMap = {}
 UI.speakerUpdateElapsed = 0
 UI.activeByGuid = {}
 UI.activeByName = {}
+UI.knownSpeakerNames = {}
+UI.subtitleFrame = nil
+UI.subtitleExpiresAt = 0
+UI.lastSubtitleKey = ""
+UI.lastSubtitleAt = 0
 UI.unitIndicatorFrames = {}
 UI.nameplateCache = {}
 UI.nameplateIcons = {}
@@ -452,10 +488,13 @@ local function isSafeProfileKey(s)
     if len == 0 or len > 32 then
         return false
     end
-    if not string.find(s, "^[%w_%-%.]+:[%w_%-%.]+$") then
-        return false
+    if string.find(s, "^[%w_%-%.]+:[%w_%-%.]+$") then
+        return true
     end
-    return true
+    if string.find(s, "^[%w_%-%.]+$") then
+        return true
+    end
+    return false
 end
 
 local function isValidPreset(s)
@@ -532,9 +571,10 @@ local function defaultDB()
         muted = false,
         muteWhenMinimized = false,
         fullDuplex = false,
-        volume = 80,
+        volume = 100,
         cloudConsent = false,
         worldChatAudio = false,
+        autoScope = true,
         scope = UI.DEFAULT_SCOPE,
         preferredPreset = "hybrid",
         voiceProfile = "auto",
@@ -554,6 +594,15 @@ local function defaultDB()
         showSpeakingIndicators = true,
         showSelfSpeakingIndicator = true,
         showOverheadSpeakingIndicators = true,
+        subtitlesEnabled = true,
+        selfSubtitlesEnabled = true,
+        chatSubtitlesEnabled = true,
+        multiSubtitlesEnabled = true,
+        subtitlePoint = nil,
+        subtitleRelPoint = nil,
+        subtitleX = 0,
+        subtitleY = 140,
+        mutedSpeakers = {},
         partyVoiceEnabled = true,
         selfVoiceEnabled = true,
         panelPoint = nil,
@@ -598,6 +647,9 @@ function UI:InitDB()
     end
     if type(db.worldChatAudio) ~= "boolean" then
         db.worldChatAudio = def.worldChatAudio
+    end
+    if type(db.autoScope) ~= "boolean" then
+        db.autoScope = def.autoScope
     end
     if not isValidUiScope(db.scope) then
         db.scope = def.scope
@@ -702,6 +754,33 @@ function UI:InitDB()
     end
     if type(db.debug) ~= "boolean" then
         db.debug = def.debug
+    end
+    if type(db.subtitlesEnabled) ~= "boolean" then
+        db.subtitlesEnabled = def.subtitlesEnabled
+    end
+    if type(db.selfSubtitlesEnabled) ~= "boolean" then
+        db.selfSubtitlesEnabled = def.selfSubtitlesEnabled
+    end
+    if type(db.chatSubtitlesEnabled) ~= "boolean" then
+        db.chatSubtitlesEnabled = def.chatSubtitlesEnabled
+    end
+    if type(db.multiSubtitlesEnabled) ~= "boolean" then
+        db.multiSubtitlesEnabled = def.multiSubtitlesEnabled
+    end
+    if type(db.subtitlePoint) ~= "string" then
+        db.subtitlePoint = nil
+    end
+    if type(db.subtitleRelPoint) ~= "string" then
+        db.subtitleRelPoint = nil
+    end
+    if type(db.subtitleX) ~= "number" then
+        db.subtitleX = def.subtitleX
+    end
+    if type(db.subtitleY) ~= "number" then
+        db.subtitleY = def.subtitleY
+    end
+    if type(db.mutedSpeakers) ~= "table" then
+        db.mutedSpeakers = {}
     end
     self.db = db
     return db
@@ -1185,10 +1264,122 @@ function UI:BuildPanel()
         end,
         "GameFontNormalSmall"
     )
-    self.proxHumanVoicesCheck = makeCheckBox(
+    self.voiceModeStatusLabel = makeLabel(
         pttCard,
+        "Requested: Players + Bots | Effective: Players Only (awaiting_caps)",
+        "GameFontHighlightSmall",
         12,
-        -231,
+        -236,
+        278,
+        22
+    )
+    self.voiceModeStatusLabel:SetTextColor(0.75, 0.88, 0.96)
+
+    self.sttActionLabel = makeLabel(pttCard, "Speech action: Auto (Active Chat - Say / Party)", "GameFontHighlightSmall", 12, -264, 278, 14)
+    self.lastHeardLabel = makeLabel(pttCard, "Last heard: None yet", "GameFontHighlightSmall", 12, -282, 278, 18)
+    self.lastHeardLabel:SetTextColor(0.75, 0.88, 0.96)
+
+    makeLabel(pttCard, "Proximity Voice (Players <= 40 yd)", "GameFontNormal", 12, -308, 278, 14)
+    self.proxOptInBtn = makeButton(pttCard, "Proximity Opt-In", 12, -324, 134, 22, function()
+        UI:SendProximityOptIn(true)
+    end)
+    self.proxOptOutBtn = makeButton(pttCard, "Proximity Opt-Out", 154, -324, 136, 22, function()
+        UI:SendProximityOptIn(false)
+    end)
+    local proxNote = makeLabel(
+        pttCard,
+        "Proximity starts off for privacy. Runs .voice optin on|off.",
+        "GameFontNormalSmall",
+        12,
+        -350,
+        278,
+        24
+    )
+    proxNote:SetTextColor(0.68, 0.72, 0.76)
+
+    local audioCard = makeCard(tab1, "Audio, Channel & Subtitles", 314, 0, 302, 396)
+    self.muteCheck = makeCheckBox(audioCard, 12, -32, "Mute voice playback", 250, function(checked)
+        if UI.suppressEvents then
+            return
+        end
+        UI:SetMuted(checked)
+    end)
+    self.muteWhenMinimizedCheck = makeCheckBox(
+        audioCard,
+        12,
+        -50,
+        "Stop voice when game is minimized",
+        250,
+        function(checked)
+            if UI.suppressEvents then
+                return
+            end
+            UI:SetMuteWhenMinimized(checked)
+        end,
+        "GameFontNormalSmall"
+    )
+    self.fullDuplexCheck = makeCheckBox(
+        audioCard,
+        12,
+        -68,
+        "Keep voices playing while talking (headset)",
+        250,
+        function(checked)
+            if UI.suppressEvents then
+                return
+            end
+            UI:SetFullDuplex(checked)
+        end,
+        "GameFontNormalSmall"
+    )
+    self.volumeLabel = makeLabel(audioCard, "Volume: 100%", "GameFontHighlight", 12, -90, 278, 16)
+    self.volumeSlider = makeSlider(audioCard, 12, -110, 270, 0, 100, 1, function(value)
+        if UI.suppressEvents then
+            return
+        end
+        UI:SetVolume(value)
+    end)
+    self.audioNote = makeLabel(
+        audioCard,
+        "Party plays at full loudness. /say fades with distance.",
+        "GameFontNormalSmall",
+        12,
+        -128,
+        278,
+        18
+    )
+    self.audioNote:SetTextColor(0.68, 0.72, 0.76)
+
+    makeLabel(audioCard, "Channel & Target", "GameFontNormal", 12, -150, 278, 16)
+    self.autoScopeCheck = makeCheckBox(
+        audioCard,
+        12,
+        -168,
+        "Auto-follow chat box (/say, /party, ...)",
+        256,
+        function(checked)
+            if UI.suppressEvents then
+                return
+            end
+            UI:SetAutoScope(checked)
+        end,
+        "GameFontNormalSmall"
+    )
+    self.scopeLabel = makeLabel(audioCard, "Channel: Auto", "GameFontHighlight", 12, -188, 200, 18)
+    self.scopeButton = makeButton(audioCard, "Next", 216, -184, 72, 22, function()
+        UI:CycleScope()
+    end)
+    self.targetLabel = makeLabel(audioCard, "Target: None", "GameFontHighlightSmall", 12, -208, 278, 16)
+
+    makeLabel(audioCard, "Speaker Voice", "GameFontNormal", 12, -228, 278, 16)
+    self.profileLabel = makeLabel(audioCard, "Voice: auto (by race)", "GameFontHighlight", 12, -246, 200, 18)
+    self.profileButton = makeButton(audioCard, "Next", 216, -242, 72, 22, function()
+        UI:CycleProfile()
+    end)
+    self.proxHumanVoicesCheck = makeCheckBox(
+        audioCard,
+        12,
+        -266,
         "Human voices only (proximity / PTT replies)",
         248,
         function(checked)
@@ -1222,115 +1413,64 @@ function UI:BuildPanel()
             GameTooltip:Hide()
         end
     end)
-    self.voiceModeStatusLabel = makeLabel(
-        pttCard,
-        "Requested: Players + Bots | Effective: Players Only (awaiting_caps)",
-        "GameFontHighlightSmall",
-        12,
-        -253,
-        278,
-        22
-    )
-    self.voiceModeStatusLabel:SetTextColor(0.75, 0.88, 0.96)
 
-    self.sttActionLabel = makeLabel(pttCard, "Speech action: Auto (Active Chat - Say / Party)", "GameFontHighlightSmall", 12, -277, 278, 14)
-    self.lastHeardLabel = makeLabel(pttCard, "Last heard: None yet", "GameFontHighlightSmall", 12, -292, 278, 18)
-    self.lastHeardLabel:SetTextColor(0.75, 0.88, 0.96)
-
-    makeLabel(pttCard, "Proximity Voice (Players <= 40 yd)", "GameFontNormal", 12, -313, 278, 14)
-    self.proxOptInBtn = makeButton(pttCard, "Proximity Opt-In", 12, -328, 134, 22, function()
-        UI:SendProximityOptIn(true)
-    end)
-    self.proxOptOutBtn = makeButton(pttCard, "Proximity Opt-Out", 154, -328, 136, 22, function()
-        UI:SendProximityOptIn(false)
-    end)
-    local proxNote = makeLabel(
-        pttCard,
-        "Proximity starts off for privacy. Runs .voice optin on|off.",
-        "GameFontNormalSmall",
-        12,
-        -352,
-        278,
-        24
-    )
-    proxNote:SetTextColor(0.68, 0.72, 0.76)
-
-    local audioCard = makeCard(tab1, "Audio, Target and Scope", 314, 0, 302, 380)
-    self.muteCheck = makeCheckBox(audioCard, 12, -32, "Mute voice playback", 250, function(checked)
-        if UI.suppressEvents then
-            return
-        end
-        UI:SetMuted(checked)
-    end)
-    self.muteWhenMinimizedCheck = makeCheckBox(
+    makeLabel(audioCard, "Subtitles", "GameFontNormal", 12, -292, 278, 16)
+    self.subtitlesEnabledCheck = makeCheckBox(
         audioCard,
         12,
-        -52,
-        "Stop voice when game is minimized",
-        250,
+        -310,
+        "Live subtitles (all voices)",
+        256,
         function(checked)
             if UI.suppressEvents then
                 return
             end
-            UI:SetMuteWhenMinimized(checked)
+            UI:SetSubtitlesEnabled(checked)
         end,
         "GameFontNormalSmall"
     )
-    self.fullDuplexCheck = makeCheckBox(
+    self.selfSubtitlesEnabledCheck = makeCheckBox(
         audioCard,
         12,
-        -72,
-        "Keep voices playing while talking (headset)",
-        250,
+        -328,
+        "Show my subtitles (typed & PTT/STT)",
+        256,
         function(checked)
             if UI.suppressEvents then
                 return
             end
-            UI:SetFullDuplex(checked)
+            UI:SetSelfSubtitlesEnabled(checked)
         end,
         "GameFontNormalSmall"
     )
-    self.volumeLabel = makeLabel(audioCard, "Volume: 80%", "GameFontHighlight", 12, -98, 278, 16)
-    self.volumeSlider = makeSlider(audioCard, 12, -120, 270, 0, 100, 1, function(value)
-        if UI.suppressEvents then
-            return
-        end
-        UI:SetVolume(value)
-    end)
-    self.audioNote = makeLabel(
+    self.chatSubtitlesEnabledCheck = makeCheckBox(
         audioCard,
-        "Volume affects Twow Voice only. Game sound CVars are read-only and never modified.",
-        "GameFontNormalSmall",
         12,
-        -140,
-        278,
-        24
+        -346,
+        "Show normal chat subtitles",
+        256,
+        function(checked)
+            if UI.suppressEvents then
+                return
+            end
+            UI:SetChatSubtitlesEnabled(checked)
+        end,
+        "GameFontNormalSmall"
     )
-    self.audioNote:SetTextColor(0.68, 0.72, 0.76)
-
-    makeLabel(audioCard, "Target and Scope", "GameFontNormal", 12, -168, 278, 16)
-    self.scopeLabel = makeLabel(audioCard, "Scope: party", "GameFontHighlight", 12, -188, 200, 18)
-    self.scopeButton = makeButton(audioCard, "Next", 216, -184, 72, 22, function()
-        UI:CycleScope()
-    end)
-    self.targetLabel = makeLabel(audioCard, "Target: None", "GameFontHighlightSmall", 12, -212, 278, 16)
-
-    makeLabel(audioCard, "Voice Profile", "GameFontNormal", 12, -236, 278, 16)
-    self.profileLabel = makeLabel(audioCard, "Voice profile: auto", "GameFontHighlight", 12, -256, 278, 16)
-    self.profileButton = makeButton(audioCard, "Next Profile", 12, -278, 134, 22, function()
-        UI:CycleProfile()
-    end)
-    self.catalogLabel = makeLabel(audioCard, "Catalog: unknown", "GameFontHighlightSmall", 154, -282, 136, 16)
-    self.profileNote = makeLabel(
+    self.multiSubtitlesEnabledCheck = makeCheckBox(
         audioCard,
-        "Same role, different actor: local and cloud providers may use different voices.",
-        "GameFontNormalSmall",
         12,
-        -308,
-        278,
-        34
+        -366,
+        "Stack multiple speakers (up to 4)",
+        256,
+        function(checked)
+            if UI.suppressEvents then
+                return
+            end
+            UI:SetMultiSubtitlesEnabled(checked)
+        end,
+        "GameFontNormalSmall"
     )
-    self.profileNote:SetTextColor(0.68, 0.72, 0.76)
 
     -- =====================================================================
     -- TAB 2: Policy & Cloud
@@ -2080,6 +2220,8 @@ function UI:BuildDiagnosticsLines(eff)
     else
         add("Text fallback: no")
     end
+    add("Subtitle box: left-click drag to move | right-click skip line | Shift+right-click mute speaker")
+    add("Subtitle cmds: /twv testsubtitle | /twv subtitlesreset | /twv subtitles | /twv multisubtitles on|off|toggle")
     return lines
 end
 
@@ -2218,6 +2360,48 @@ function UI:Refresh(cachedStatus)
         self.proxHumanVoicesCheck:SetChecked(proxHumanChecked)
     end
     self.volumeSlider:SetValue(self.db.volume)
+    if self.autoScopeCheck ~= nil then
+        self.autoScopeCheck:SetChecked(self.db.autoScope and true or false)
+    end
+    if self.subtitlesEnabledCheck ~= nil then
+        self.subtitlesEnabledCheck:SetChecked(self.db.subtitlesEnabled and true or false)
+    end
+    if self.selfSubtitlesEnabledCheck ~= nil then
+        self.selfSubtitlesEnabledCheck:SetChecked(self.db.selfSubtitlesEnabled and true or false)
+    end
+    if self.chatSubtitlesEnabledCheck ~= nil then
+        self.chatSubtitlesEnabledCheck:SetChecked(self.db.chatSubtitlesEnabled and true or false)
+    end
+    if self.multiSubtitlesEnabledCheck ~= nil then
+        self.multiSubtitlesEnabledCheck:SetChecked(self.db.multiSubtitlesEnabled and true or false)
+    end
+    if self.selfSubtitlesEnabledCheck ~= nil then
+        if self.db.subtitlesEnabled then
+            self.selfSubtitlesEnabledCheck:Enable()
+            self.selfSubtitlesEnabledCheck:SetAlpha(1)
+        else
+            self.selfSubtitlesEnabledCheck:Disable()
+            self.selfSubtitlesEnabledCheck:SetAlpha(0.55)
+        end
+    end
+    if self.chatSubtitlesEnabledCheck ~= nil then
+        if self.db.subtitlesEnabled then
+            self.chatSubtitlesEnabledCheck:Enable()
+            self.chatSubtitlesEnabledCheck:SetAlpha(1)
+        else
+            self.chatSubtitlesEnabledCheck:Disable()
+            self.chatSubtitlesEnabledCheck:SetAlpha(0.55)
+        end
+    end
+    if self.multiSubtitlesEnabledCheck ~= nil then
+        if self.db.subtitlesEnabled then
+            self.multiSubtitlesEnabledCheck:Enable()
+            self.multiSubtitlesEnabledCheck:SetAlpha(1)
+        else
+            self.multiSubtitlesEnabledCheck:Disable()
+            self.multiSubtitlesEnabledCheck:SetAlpha(0.55)
+        end
+    end
     local dispMin, dispMax, dispHear, dispPan, dispParty, capMax = self:GetEffectiveSpatialDisplay()
     if self.spatialMinSlider ~= nil then
         self.spatialMinSlider:SetValue(dispMin)
@@ -2357,7 +2541,20 @@ function UI:Refresh(cachedStatus)
         self.promptStatusLabel:SetText("Pending prompt: none")
     end
 
-    self.scopeLabel:SetText("Scope: " .. self.db.scope)
+    if self.db.autoScope then
+        local autoCh = self:ResolveAutoChatTarget()
+        self.scopeLabel:SetText("Channel: Auto (" .. string.lower(tostring(autoCh or "say")) .. ")")
+        if self.scopeButton ~= nil then
+            self.scopeButton:Disable()
+            self.scopeButton:SetAlpha(0.5)
+        end
+    else
+        self.scopeLabel:SetText("Channel: " .. tostring(self.db.scope) .. " (manual)")
+        if self.scopeButton ~= nil then
+            self.scopeButton:Enable()
+            self.scopeButton:SetAlpha(1)
+        end
+    end
     local targetName = "None"
     if type(UnitName) == "function" then
         local ok, name = pcall(UnitName, "target")
@@ -2436,12 +2633,12 @@ function UI:Refresh(cachedStatus)
         end
         self.proxStatusLabel:SetText(table.concat(lines, "\n"))
     end
-    self.profileLabel:SetText("Voice profile: " .. tostring(self.db.voiceProfile))
-    local catalog = policy.voiceCatalogVersion
-    if catalog == nil or catalog == "" then
-        catalog = "unknown"
+    local profName = tostring(self.db.voiceProfile or "auto")
+    if profName == "auto" then
+        self.profileLabel:SetText("Voice: auto (by race)")
+    else
+        self.profileLabel:SetText("Voice: " .. profName)
     end
-    self.catalogLabel:SetText("Catalog: " .. tostring(catalog))
     self.diagText:SetText(table.concat(self:BuildDiagnosticsLines(eff), "\n"))
     if self.debugToggleBtn ~= nil then
         self.debugToggleBtn:SetText((self.db.debug and "Debug Log: ON") or "Debug Log: OFF")
@@ -2495,6 +2692,10 @@ function UI:SetPtt(active)
         end
     end
     C.SetPttActive(nextState)
+    if nextState then
+        -- Sync captured active chat channel after PTT becomes active so FlushVoiceModeSync uses it.
+        self:ScheduleVoiceModeSync(0, true)
+    end
     self:UpdateMinimapButtonState()
     if self.panel ~= nil and self.panel:IsShown() then
         self:Refresh()
@@ -2613,22 +2814,91 @@ local function isInGuild()
 end
 
 function UI:ResolveAutoChatTarget()
-    local editBox = ChatFrameEditBox
+    if self.db ~= nil and self.db.autoScope == false then
+        local manual = string.lower(tostring(self.db.scope or "say"))
+        if manual == "party" then
+            if isInPartyOrRaid() then
+                return "PARTY", nil, nil
+            end
+            return "SAY", nil, nil
+        elseif manual == "yell" then
+            return "YELL", nil, nil
+        elseif manual == "raid" then
+            if isInRaid() then
+                return "RAID", nil, nil
+            elseif isInPartyOrRaid() then
+                return "PARTY", nil, nil
+            end
+            return "SAY", nil, nil
+        elseif manual == "guild" then
+            if isInGuild() then
+                return "GUILD", nil, nil
+            end
+            return "SAY", nil, nil
+        elseif manual == "officer" then
+            if isInGuild() then
+                return "OFFICER", nil, nil
+            end
+            return "SAY", nil, nil
+        elseif manual == "whisper" then
+            if type(UnitName) == "function" then
+                local okT, tName = pcall(UnitName, "target")
+                if okT and type(tName) == "string" and tName ~= "" then
+                    return "WHISPER", nil, tName
+                end
+            end
+            return "SAY", nil, nil
+        end
+        return "SAY", nil, nil
+    end
+
+    local editBox = nil
+    local editBoxActive = false
+    if type(ChatEdit_GetActiveWindow) == "function" then
+        local okEb, activeEb = pcall(ChatEdit_GetActiveWindow)
+        if okEb and activeEb ~= nil then
+            editBox = activeEb
+            editBoxActive = true
+        end
+    end
+    if editBox == nil and DEFAULT_CHAT_FRAME ~= nil and DEFAULT_CHAT_FRAME.editBox ~= nil then
+        editBox = DEFAULT_CHAT_FRAME.editBox
+    end
+    if editBox == nil then
+        editBox = ChatFrameEditBox
+    end
+    if editBox ~= nil and not editBoxActive and type(editBox.IsShown) == "function" then
+        local okShown, isShown = pcall(editBox.IsShown, editBox)
+        if okShown and isShown then
+            editBoxActive = true
+        end
+    end
     local rawType = nil
     local rawLanguage = nil
     local rawChannelTarget = nil
     local rawTellTarget = nil
     if editBox ~= nil then
-        rawType = getChatEditBoxField(editBox, "chatType")
+        local stickyType = editBox.stickyType
+        if stickyType == nil or stickyType == "" then
+            stickyType = getChatEditBoxAttribute(editBox, "stickyType")
+        end
+        local chatField = getChatEditBoxField(editBox, "chatType")
+        -- In WoW 1.12, ChatFrameEditBox.chatType often resets to "SAY" once closed,
+        -- while stickyType keeps the last sticky channel (such as "PARTY").
+        if editBoxActive then
+            rawType = chatField
+            if rawType == nil or rawType == "" then
+                rawType = stickyType
+            end
+        else
+            rawType = stickyType
+            if rawType == nil or rawType == "" then
+                rawType = chatField
+            end
+        end
         rawLanguage = getChatEditBoxField(editBox, "language")
         rawChannelTarget = getChatEditBoxField(editBox, "channelTarget")
         rawTellTarget = getChatEditBoxField(editBox, "tellTarget")
-        if rawType == nil or rawType == "" then
-            rawType = editBox.stickyType
-            if rawType == nil then
-                rawType = getChatEditBoxAttribute(editBox, "stickyType")
-            end
-        end
     end
     local chatType = string.upper(tostring(rawType or ""))
     local language = nil
@@ -2643,6 +2913,9 @@ function UI:ResolveAutoChatTarget()
         end
         if chatType == "PARTY" and isInPartyOrRaid() then
             return "PARTY", language, nil
+        end
+        if chatType == "" then
+            return "SAY", language, nil
         end
         if isInPartyOrRaid() then
             return "PARTY", language, nil
@@ -2740,8 +3013,8 @@ function UI:DispatchSttResult(stt, cachedStatus)
         return
     end
     local captured = self.pttCapturedTarget
-    self.pttCapturedTarget = nil
     if stt.tainted then
+        self.pttCapturedTarget = nil
         self.lastHeardText = "(tainted by playback - ignored)"
         self:Chat("Push-to-Talk speech ignored because game/TTS audio was playing during capture.")
         if self.panel ~= nil and self.panel:IsShown() then
@@ -2753,12 +3026,33 @@ function UI:DispatchSttResult(stt, cachedStatus)
     if text == "" then
         return
     end
+    self.pttCapturedTarget = nil
     self.lastHeardText = text
+    local myName = "You"
+    if type(UnitName) == "function" then
+        local okN, n = pcall(UnitName, "player")
+        if okN and type(n) == "string" and n ~= "" then
+            myName = n
+        end
+    end
+    local echoChatType = "SAY"
+    if type(captured) == "table" and type(captured.chatType) == "string" and captured.chatType ~= "" then
+        echoChatType = string.upper(captured.chatType)
+    else
+        local resolvedType = self:ResolveAutoChatTarget()
+        if type(resolvedType) == "string" and resolvedType ~= "" then
+            echoChatType = string.upper(resolvedType)
+        end
+    end
+    if self.db ~= nil and self.db.subtitlesEnabled and self.db.selfSubtitlesEnabled then
+        local selfScope = self:NormalizeScopeForProtocol(echoChatType)
+        self:ShowSubtitleForLine(myName .. " (You)", "", { text = text, scope = selfScope })
+    end
     if stt.displayOnly then
         -- Option 2 (both): server routes the transcript directly; never call SendChatMessage
-        -- (avoids double bot/NPC replies). Optionally echo locally in chat if enabled.
+        -- (avoids double bot/NPC replies). Optionally echo locally in chat styled like real /say or /party.
         if self.db ~= nil and self.db.showMySpokenText then
-            self:Chat("You (voice): " .. safeChatText(text))
+            self:EchoFakeNormalChat(myName, text, echoChatType)
         end
         if self.panel ~= nil and self.panel:IsShown() then
             self:Refresh(cachedStatus)
@@ -2896,6 +3190,67 @@ function UI:SetCloudConsent(enabled)
     self:Refresh()
 end
 
+function UI:SetAutoScope(enabled)
+    if self.db == nil then
+        self:InitDB()
+    end
+    local nextVal = enabled and true or false
+    self.db.autoScope = nextVal
+    if nextVal then
+        self:Chat("Channel mode: Auto-follow active chat box (/say, /party, etc.).")
+    else
+        self:Chat("Channel mode: Manual (" .. tostring(self.db.scope) .. "). Use Next to switch.")
+    end
+    self:ScheduleVoiceModeSync(0, true)
+    self:Refresh()
+end
+
+function UI:SetSubtitlesEnabled(enabled)
+    if self.db == nil then
+        self:InitDB()
+    end
+    self.db.subtitlesEnabled = enabled and true or false
+    if not self.db.subtitlesEnabled then
+        self:HideSubtitle()
+    end
+    self:Chat("Subtitles " .. (self.db.subtitlesEnabled and "enabled." or "disabled."))
+    self:Refresh()
+end
+
+function UI:SetSelfSubtitlesEnabled(enabled)
+    if self.db == nil then
+        self:InitDB()
+    end
+    self.db.selfSubtitlesEnabled = enabled and true or false
+    self:Chat("Your own subtitles " .. (self.db.selfSubtitlesEnabled and "enabled." or "disabled."))
+    self:Refresh()
+end
+
+function UI:SetChatSubtitlesEnabled(enabled)
+    if self.db == nil then
+        self:InitDB()
+    end
+    self.db.chatSubtitlesEnabled = enabled and true or false
+    self:Chat("Normal chat subtitles " .. (self.db.chatSubtitlesEnabled and "enabled." or "disabled."))
+    self:Refresh()
+end
+
+function UI:SetMultiSubtitlesEnabled(enabled)
+    if self.db == nil then
+        self:InitDB()
+    end
+    local nextVal = enabled and true or false
+    self.db.multiSubtitlesEnabled = nextVal
+    if not nextVal and self.subtitleEntries ~= nil then
+        while table.getn(self.subtitleEntries) > 1 do
+            table.remove(self.subtitleEntries, 1)
+        end
+        self:RenderSubtitles()
+    end
+    self:Chat("Multi-speaker stacked subtitles " .. (nextVal and "enabled (up to 4 lines)." or "disabled (single line)."))
+    self:Refresh()
+end
+
 function UI:SetScope(scope)
     local nextScope = string.lower(tostring(scope or ""))
     if not isValidUiScope(nextScope) then
@@ -2904,6 +3259,7 @@ function UI:SetScope(scope)
     end
     self.db.scope = nextScope
     C.CallBridge1("SetScope", nextScope)
+    self:ScheduleVoiceModeSync(0, true)
     self:Chat("Target scope set to " .. nextScope .. ".")
     self:Refresh()
     return true
@@ -2928,6 +3284,15 @@ end
 function UI:GetProfileOptions()
     local options = { "auto" }
     local seen = { auto = true }
+    if type(self.BUILTIN_PIPER_PROFILES) == "table" then
+        for i = 1, table.getn(self.BUILTIN_PIPER_PROFILES) do
+            local key = self.BUILTIN_PIPER_PROFILES[i]
+            if type(key) == "string" and isSafeProfileKey(key) and not seen[key] then
+                table.insert(options, key)
+                seen[key] = true
+            end
+        end
+    end
     local status = getBridgeStatusSafe()
     if status ~= nil and type(status.profiles) == "table" then
         for i = 1, table.getn(status.profiles) do
@@ -3070,7 +3435,7 @@ function UI:FlushVoiceModeSync()
     end
     local hideBotChat = (self.db.hideBotChat == true)
     local activeScope = "say"
-    if type(self.pttCapturedTarget) == "table" and isValidUiScope(self.pttCapturedTarget.scope) then
+    if C.IsPttActive() and type(self.pttCapturedTarget) == "table" and isValidUiScope(self.pttCapturedTarget.scope) then
         activeScope = self.pttCapturedTarget.scope
     else
         local chatType = self:ResolveAutoChatTarget()
@@ -3166,10 +3531,10 @@ function UI:SetHideBotChat(checked)
     end
     self.db.hideBotChat = nextHide
     self:Chat("Hide bot/NPC reply chat (proximity voice only): " .. (nextHide and "ON" or "OFF") .. ".")
-    if self.db.voiceMode ~= "both" then
-        self:Chat("Saved preference for Players + Bots mode; it applies only to proximity-voice bot/NPC replies.")
+    if self.db.voiceMode ~= "both" and self.db.voiceMode ~= "bots" then
+        self:Chat("Saved preference for Players + Bots / Bots Only modes; it applies only to replies to your spoken voice.")
     end
-    self:ScheduleVoiceModeSync(self.VOICE_MODE_DEBOUNCE, true)
+    self:ScheduleVoiceModeSync(0, true)
     if self.panel ~= nil and self.panel:IsShown() then
         self:Refresh()
     end
@@ -3188,6 +3553,8 @@ function UI:SetShowMySpokenText(checked)
     self:Chat("Show my spoken text in chat (local, no double reply): " .. (nextShow and "ON" or "OFF") .. ".")
     if self.db.voiceMode == "players" then
         self:Chat("Saved for Players + Bots / Bots Only modes (Players Only does not send your mic to bots).")
+    elseif self.db.voiceMode == "bots" and not self.db.hideBotChat then
+        self:Chat("Note: While Hide bot chat is OFF in Bots Only mode, your speech is sent straight to normal chat.")
     end
     if self.panel ~= nil and self.panel:IsShown() then
         self:Refresh()
@@ -3287,6 +3654,12 @@ function UI:ResetPreferences()
     self.db.showOverheadSpeakingIndicators = def.showOverheadSpeakingIndicators
     self.db.partyVoiceEnabled = def.partyVoiceEnabled
     self.db.selfVoiceEnabled = def.selfVoiceEnabled
+    self.db.autoScope = def.autoScope
+    self.db.subtitlesEnabled = def.subtitlesEnabled
+    self.db.selfSubtitlesEnabled = def.selfSubtitlesEnabled
+    self.db.chatSubtitlesEnabled = def.chatSubtitlesEnabled
+    self.db.multiSubtitlesEnabled = def.multiSubtitlesEnabled
+    self:ResetSubtitlePosition()
     self.voicePrefsPendingSyncAt = nil
     self.db.panelPoint = nil
     self.db.panelRelPoint = nil
@@ -3389,6 +3762,13 @@ function UI:PrintHelp()
     self:Chat("/twv confirm | /twv decline - answer a pending spoken command prompt")
     self:Chat("/twv minimap [show|hide] - show, hide, or toggle the minimap button")
     self:Chat("/twv debug [on|off] - enable or disable verbose handshake/relay debug logs")
+    self:Chat("/twv skip - stop and skip the current spoken line")
+    self:Chat("/twv subtitles [on|off|toggle] - show/hide live subtitles")
+    self:Chat("/twv selfsubtitles [on|off|toggle] - show/hide your own spoken/typed subtitles")
+    self:Chat("/twv chatsubtitles [on|off|toggle] - show/hide subtitles for normal visible chat")
+    self:Chat("/twv testsubtitle - show a sample movable subtitle box")
+    self:Chat("/twv subtitlesreset - reset subtitle box position to default")
+    self:Chat("/twv mutespeaker <name|guid> | /twv unmutespeaker <name|guid> | /twv mutedlist")
     self:Chat("/twv refresh | /twv reset | /twv hide")
 end
 
@@ -3712,6 +4092,64 @@ function UI:HandleSlash(msg)
         else
             self:SetMinimapHidden(not self.db.minimapHide)
         end
+    elseif cmd == "skip" then
+        self:SkipCurrentLine()
+    elseif cmd == "subtitles" then
+        if arg == "on" then
+            self:SetSubtitlesEnabled(true)
+        elseif arg == "off" then
+            self:SetSubtitlesEnabled(false)
+        else
+            self:SetSubtitlesEnabled(not self.db.subtitlesEnabled)
+        end
+    elseif cmd == "selfsubtitles" then
+        if arg == "on" then
+            self:SetSelfSubtitlesEnabled(true)
+        elseif arg == "off" then
+            self:SetSelfSubtitlesEnabled(false)
+        else
+            self:SetSelfSubtitlesEnabled(not self.db.selfSubtitlesEnabled)
+        end
+    elseif cmd == "chatsubtitles" then
+        if arg == "on" then
+            self:SetChatSubtitlesEnabled(true)
+        elseif arg == "off" then
+            self:SetChatSubtitlesEnabled(false)
+        else
+            self:SetChatSubtitlesEnabled(not self.db.chatSubtitlesEnabled)
+        end
+    elseif cmd == "multisubtitles" then
+        if arg == "on" then
+            self:SetMultiSubtitlesEnabled(true)
+        elseif arg == "off" then
+            self:SetMultiSubtitlesEnabled(false)
+        else
+            self:SetMultiSubtitlesEnabled(not self.db.multiSubtitlesEnabled)
+        end
+    elseif cmd == "testsubtitle" then
+        self:ShowSubtitleForLine("Sample Speaker 1", "", { text = "Multiple speakers stack one below the other without waiting!", scope = "party" })
+        if self.db == nil or self.db.multiSubtitlesEnabled ~= false then
+            self:ShowSubtitleForLine("Sample Speaker 2", "", { text = "Each speaker gets their own colored row and timer.", scope = "npc" })
+        end
+    elseif cmd == "subtitlesreset" then
+        self:ResetSubtitlePosition()
+        self:Chat("Subtitle window position reset to default.")
+    elseif cmd == "mutespeaker" then
+        local _, _, targetRaw = string.find(trimmed, "^%S+%s+(.+)$")
+        if targetRaw == nil or targetRaw == "" then
+            self:Chat("Usage: /twv mutespeaker <name|guid>")
+        else
+            self:MuteSpeaker(targetRaw, true)
+        end
+    elseif cmd == "unmutespeaker" then
+        local _, _, targetRaw = string.find(trimmed, "^%S+%s+(.+)$")
+        if targetRaw == nil or targetRaw == "" then
+            self:Chat("Usage: /twv unmutespeaker <name|guid>")
+        else
+            self:MuteSpeaker(targetRaw, false)
+        end
+    elseif cmd == "mutedlist" then
+        self:PrintMutedSpeakers()
     elseif cmd == "reset" then
         self:ResetPreferences()
     else
@@ -3812,7 +4250,19 @@ function UI:OnLineReceived(line)
         end
         return
     end
+    local speakerGuid = ""
+    if type(line.speakerGuid) == "string" then
+        speakerGuid = self:NormalizeSpeakerKey(line.speakerGuid)
+    end
+    local speakerName = self:ResolveSpeakerNameForGuid(speakerGuid)
+    if self:IsSpeakerMuted(speakerGuid, speakerName) then
+        if soundOnly then
+            P.SendPlayAck(line.msgId, "fail")
+        end
+        return
+    end
     if soundOnly then
+        self:ShowSubtitleForLine(speakerName, speakerGuid, line)
         local okCall, delivered = C.CallBridge1("DeliverLine", line)
         if okCall and delivered ~= false and delivered ~= nil then
             P.SendPlayAck(line.msgId, "start")
@@ -3820,6 +4270,7 @@ function UI:OnLineReceived(line)
             P.SendPlayAck(line.msgId, "fail")
         end
     else
+        self:ShowSubtitleForLine(speakerName, speakerGuid, line)
         C.CallBridge1("DeliverLine", line)
     end
     if self.panel ~= nil and self.panel:IsShown() then
@@ -3832,8 +4283,603 @@ function UI:OnCancelReceived(target, reason)
     if not ok and callReason == "no_function" then
         C.CancelOurTts("server_cancel")
     end
+    self:HideSubtitle()
     if self.panel ~= nil and self.panel:IsShown() then
         self:Refresh()
+    end
+end
+
+function UI:NormalizeSpeakerKey(raw)
+    if type(raw) ~= "string" then
+        return ""
+    end
+    local _, _, trimmed = string.find(string.lower(raw), "^%s*(.-)%s*$")
+    local s = trimmed or ""
+    if s == "" then
+        return ""
+    end
+    -- Strip optional 0x prefix and leading zeros for pure hex GUIDs so "0x005" matches "5".
+    if string.sub(s, 1, 2) == "0x" then
+        local rest = string.sub(s, 3)
+        if string.find(rest, "^[0-9a-f]+$") ~= nil then
+            local _, _, stripped = string.find(rest, "^0*(.+)$")
+            return stripped or "0"
+        end
+    elseif string.find(s, "^[0-9a-f]+$") ~= nil then
+        local _, _, stripped = string.find(s, "^0*(.+)$")
+        return stripped or "0"
+    end
+    return s
+end
+
+function UI:ResolveSpeakerNameForGuid(guid)
+    local key = self:NormalizeSpeakerKey(guid)
+    if key == "" then
+        return ""
+    end
+    if self.knownSpeakerNames ~= nil then
+        local cached = self.knownSpeakerNames[key]
+        if type(cached) == "string" and cached ~= "" then
+            return cached
+        end
+    end
+    if self.talkerMap ~= nil then
+        for _, entry in pairs(self.talkerMap) do
+            if type(entry) == "table" and type(entry.name) == "string" and entry.name ~= "" then
+                if self:NormalizeSpeakerKey(entry.guid) == key then
+                    self:RememberSpeakerName(key, entry.name)
+                    return entry.name
+                end
+            end
+        end
+    end
+    if self.speaking2dMap ~= nil then
+        for k, entry in pairs(self.speaking2dMap) do
+            if type(entry) == "table" and type(entry.name) == "string" and entry.name ~= "" then
+                if self:NormalizeSpeakerKey(k) == key then
+                    self:RememberSpeakerName(key, entry.name)
+                    return entry.name
+                end
+            end
+        end
+    end
+    return ""
+end
+
+function UI:RememberSpeakerName(guid, name)
+    if type(guid) ~= "string" or guid == "" or type(name) ~= "string" or name == "" then
+        return
+    end
+    local key = self:NormalizeSpeakerKey(guid)
+    if key == "" then
+        return
+    end
+    if self.knownSpeakerNames == nil then
+        self.knownSpeakerNames = {}
+    end
+    if self.knownSpeakerNames[key] == nil then
+        local count = 0
+        for _ in pairs(self.knownSpeakerNames) do
+            count = count + 1
+        end
+        if count >= 256 then
+            self.knownSpeakerNames = {}
+        end
+    end
+    self.knownSpeakerNames[key] = name
+    if self.subtitleEntries ~= nil then
+        local updatedAny = false
+        for i = 1, table.getn(self.subtitleEntries) do
+            local entry = self.subtitleEntries[i]
+            if type(entry) == "table" and entry.guid == key then
+                entry.label = name
+                entry.muteKey = name
+                updatedAny = true
+            end
+        end
+        if updatedAny then
+            self.currentSubtitleSpeaker = name
+            self:RenderSubtitles()
+        end
+    end
+end
+
+function UI:IsSpeakerMuted(guid, name)
+    if self.db == nil or type(self.db.mutedSpeakers) ~= "table" then
+        return false
+    end
+    local list = self.db.mutedSpeakers
+    local gKey = self:NormalizeSpeakerKey(guid)
+    if gKey ~= "" and list[gKey] then
+        return true
+    end
+    if type(name) == "string" and name ~= "" and list[string.lower(name)] then
+        return true
+    end
+    return false
+end
+
+function UI:MuteSpeaker(target, muted)
+    if self.db == nil then
+        self:InitDB()
+    end
+    if type(self.db.mutedSpeakers) ~= "table" then
+        self.db.mutedSpeakers = {}
+    end
+    local key = self:NormalizeSpeakerKey(tostring(target or ""))
+    if key == "" then
+        return false
+    end
+    if muted then
+        self.db.mutedSpeakers[key] = true
+        self:Chat("Muted speaker: " .. safeChatText(key))
+    else
+        self.db.mutedSpeakers[key] = nil
+        self:Chat("Unmuted speaker: " .. safeChatText(key))
+    end
+    return true
+end
+
+function UI:PrintMutedSpeakers()
+    if self.db == nil or type(self.db.mutedSpeakers) ~= "table" then
+        self:Chat("No speakers muted.")
+        return
+    end
+    local count = 0
+    local names = ""
+    for k, v in pairs(self.db.mutedSpeakers) do
+        if v then
+            count = count + 1
+            if names ~= "" then
+                names = names .. ", "
+            end
+            names = names .. safeChatText(tostring(k))
+        end
+    end
+    if count == 0 then
+        self:Chat("No speakers muted.")
+    else
+        self:Chat("Muted speakers (" .. tostring(count) .. "): " .. names)
+    end
+end
+
+local SUBTITLE_SCOPE_COLORS = {
+    say = { 0.95, 0.90, 0.65 },
+    yell = { 1.00, 0.25, 0.25 },
+    party = { 0.66, 0.66, 1.00 },
+    raid = { 1.00, 0.50, 0.00 },
+    whisper = { 1.00, 0.50, 1.00 },
+    guild = { 0.25, 1.00, 0.25 },
+    npc = { 0.95, 0.80, 0.25 },
+}
+
+local function subtitleScopeFromEvent(eventName)
+    if eventName == "CHAT_MSG_YELL" or eventName == "CHAT_MSG_MONSTER_YELL" then
+        return "yell"
+    elseif eventName == "CHAT_MSG_PARTY" or eventName == "CHAT_MSG_MONSTER_PARTY" then
+        return "party"
+    elseif eventName == "CHAT_MSG_RAID" or eventName == "CHAT_MSG_RAID_LEADER" then
+        return "raid"
+    elseif eventName == "CHAT_MSG_WHISPER" then
+        return "whisper"
+    elseif eventName == "CHAT_MSG_GUILD" then
+        return "guild"
+    elseif eventName == "CHAT_MSG_MONSTER_SAY" or eventName == "CHAT_MSG_MONSTER_WHISPER" or eventName == "CHAT_MSG_MONSTER_EMOTE" then
+        return "npc"
+    end
+    return "say"
+end
+
+function UI:SaveSubtitlePosition()
+    if self.subtitleFrame == nil or self.db == nil then
+        return
+    end
+    local point, _, relPoint, x, y = self.subtitleFrame:GetPoint(1)
+    if point ~= nil then
+        self.db.subtitlePoint = point
+        self.db.subtitleRelPoint = relPoint or point
+        self.db.subtitleX = tonumber(x) or 0
+        self.db.subtitleY = tonumber(y) or 140
+    end
+end
+
+function UI:ResetSubtitlePosition()
+    if self.db ~= nil then
+        self.db.subtitlePoint = nil
+        self.db.subtitleRelPoint = nil
+        self.db.subtitleX = 0
+        self.db.subtitleY = 140
+    end
+    if self.subtitleFrame ~= nil then
+        self.subtitleFrame:ClearAllPoints()
+        self.subtitleFrame:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 140)
+    end
+end
+
+UI.MAX_SUBTITLE_LINES = 4
+UI.subtitleEntries = {}
+
+function UI:EchoFakeNormalChat(playerName, text, chatType)
+    local frame = DEFAULT_CHAT_FRAME
+    if frame == nil or type(frame.AddMessage) ~= "function" then
+        return
+    end
+    local safeMsg = safeChatText(text)
+    local name = safeChatText(playerName or "You")
+    local kind = string.upper(tostring(chatType or "SAY"))
+    local r, g, b = 1.0, 1.0, 1.0
+    local info = nil
+    if type(ChatTypeInfo) == "table" then
+        info = ChatTypeInfo[kind]
+    end
+    local formatted = name .. " says: " .. safeMsg
+    if kind == "PARTY" then
+        r, g, b = 0.667, 0.667, 1.0
+        formatted = "[Party] [" .. name .. "]: " .. safeMsg
+    elseif kind == "YELL" then
+        r, g, b = 1.0, 0.25, 0.25
+        formatted = name .. " yells: " .. safeMsg
+    elseif kind == "RAID" or kind == "RAID_WARNING" then
+        r, g, b = 1.0, 0.498, 0.0
+        formatted = "[Raid] [" .. name .. "]: " .. safeMsg
+    elseif kind == "GUILD" then
+        r, g, b = 0.25, 1.0, 0.25
+        formatted = "[Guild] [" .. name .. "]: " .. safeMsg
+    elseif kind == "OFFICER" then
+        r, g, b = 0.25, 0.75, 0.25
+        formatted = "[Officer] [" .. name .. "]: " .. safeMsg
+    elseif kind == "WHISPER" then
+        r, g, b = 1.0, 0.5, 1.0
+        formatted = "To [" .. name .. "]: " .. safeMsg
+    end
+    if type(info) == "table" and type(info.r) == "number" and type(info.g) == "number" and type(info.b) == "number" then
+        r, g, b = info.r, info.g, info.b
+    end
+    frame:AddMessage(formatted, r, g, b)
+end
+
+function UI:GetOrCreateSubtitleFrame()
+    if self.subtitleFrame ~= nil then
+        return self.subtitleFrame
+    end
+    local f = CreateFrame("Frame", "TwowVoiceSubtitleFrame", UIParent)
+    f:SetWidth(500)
+    f:SetHeight(48)
+    f:ClearAllPoints()
+    if self.db ~= nil and type(self.db.subtitlePoint) == "string" and self.db.subtitlePoint ~= "" then
+        f:SetPoint(self.db.subtitlePoint, UIParent, self.db.subtitleRelPoint or self.db.subtitlePoint, self.db.subtitleX or 0, self.db.subtitleY or 140)
+    else
+        f:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 140)
+    end
+    f:SetFrameStrata("MEDIUM")
+    f:SetMovable(true)
+    if f.SetClampedToScreen ~= nil then
+        f:SetClampedToScreen(true)
+    end
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetBackdrop({
+        bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true,
+        tileSize = 16,
+        edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    f:SetBackdropColor(0.05, 0.05, 0.08, 0.88)
+    f:SetBackdropBorderColor(0.65, 0.55, 0.3, 0.9)
+    f.rows = {}
+    for i = 1, self.MAX_SUBTITLE_LINES do
+        local row = {}
+        local yTop = -8 - (i - 1) * 34
+        local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        title:SetPoint("TOPLEFT", f, "TOPLEFT", 10, yTop)
+        title:SetWidth(480)
+        title:SetJustifyH("LEFT")
+        title:SetTextColor(1.0, 0.82, 0.2)
+        title:Hide()
+        row.speakerText = title
+        local body = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        body:SetPoint("TOPLEFT", f, "TOPLEFT", 10, yTop - 13)
+        body:SetWidth(480)
+        body:SetJustifyH("LEFT")
+        body:SetTextColor(0.95, 0.95, 0.95)
+        body:Hide()
+        row.bodyText = body
+        f.rows[i] = row
+    end
+    f.speakerText = f.rows[1].speakerText
+    f.bodyText = f.rows[1].bodyText
+    f:SetScript("OnDragStart", function()
+        this:StartMoving()
+    end)
+    f:SetScript("OnDragStop", function()
+        this:StopMovingOrSizing()
+        UI:SaveSubtitlePosition()
+    end)
+    f:SetScript("OnMouseUp", function()
+        if arg1 == "RightButton" then
+            if type(IsShiftKeyDown) == "function" and IsShiftKeyDown() and UI.currentSubtitleSpeaker ~= nil and UI.currentSubtitleSpeaker ~= "" then
+                UI:MuteSpeaker(UI.currentSubtitleSpeaker, true)
+                UI:HideSubtitle()
+            else
+                UI:SkipCurrentLine()
+            end
+        end
+    end)
+    f:Hide()
+    self.subtitleFrame = f
+    return f
+end
+
+function UI:RenderSubtitles()
+    local entries = self.subtitleEntries
+    if entries == nil or table.getn(entries) == 0 then
+        self:HideSubtitle()
+        return
+    end
+    local f = self:GetOrCreateSubtitleFrame()
+    local count = table.getn(entries)
+    if count > self.MAX_SUBTITLE_LINES then
+        count = self.MAX_SUBTITLE_LINES
+    end
+    local latest = entries[count]
+    local latestCol = (latest ~= nil and latest.col) or SUBTITLE_SCOPE_COLORS.npc
+    f:SetBackdropBorderColor(latestCol[1], latestCol[2], latestCol[3], 0.95)
+    for i = 1, self.MAX_SUBTITLE_LINES do
+        local row = f.rows[i]
+        if i <= count then
+            local e = entries[i]
+            local col = e.col or SUBTITLE_SCOPE_COLORS.npc
+            row.speakerText:SetTextColor(col[1], col[2], col[3])
+            row.speakerText:SetText(safeChatText(e.label))
+            row.bodyText:SetText(safeChatText(e.text))
+            row.speakerText:Show()
+            row.bodyText:Show()
+        else
+            row.speakerText:Hide()
+            row.bodyText:Hide()
+        end
+    end
+    f:SetHeight(16 + count * 34)
+    f:Show()
+end
+
+function UI:HideSubtitle()
+    self.subtitleExpiresAt = 0
+    self.subtitleEntries = {}
+    if self.subtitleFrame ~= nil then
+        self.subtitleFrame:Hide()
+    end
+end
+
+local function stripWowMarkupForSubtitle(raw)
+    if type(raw) ~= "string" or raw == "" then
+        return ""
+    end
+    local s = raw
+    s = string.gsub(s, "|c%x%x%x%x%x%x%x%x", "")
+    s = string.gsub(s, "|r", "")
+    s = string.gsub(s, "|T.-|t", "")
+    s = string.gsub(s, "|H.-|h%[(.-)%]|h", "%1")
+    s = string.gsub(s, "|H.-|h(.-)|h", "%1")
+    s = string.gsub(s, "||", "|")
+    local _, _, trimmed = string.find(s, "^%s*(.-)%s*$")
+    return trimmed or ""
+end
+
+local CHAT_SUBTITLE_EVENTS = {
+    CHAT_MSG_SAY = true,
+    CHAT_MSG_YELL = true,
+    CHAT_MSG_PARTY = true,
+    CHAT_MSG_RAID = true,
+    CHAT_MSG_RAID_LEADER = true,
+    CHAT_MSG_WHISPER = true,
+    CHAT_MSG_GUILD = true,
+    CHAT_MSG_MONSTER_SAY = true,
+    CHAT_MSG_MONSTER_YELL = true,
+    CHAT_MSG_MONSTER_PARTY = true,
+    CHAT_MSG_MONSTER_WHISPER = true,
+    CHAT_MSG_MONSTER_EMOTE = true,
+}
+
+function UI:ShowSubtitleForLine(speakerName, speakerGuid, line)
+    if self.db == nil or not self.db.subtitlesEnabled then
+        return
+    end
+    if type(line) ~= "table" or type(line.text) ~= "string" or line.text == "" then
+        return
+    end
+    local cleanText = stripWowMarkupForSubtitle(line.text)
+    if cleanText == "" then
+        return
+    end
+    local normGuid = self:NormalizeSpeakerKey(speakerGuid)
+    local rawName = (type(speakerName) == "string" and speakerName) or ""
+    local playerName = ""
+    if type(UnitName) == "function" then
+        local okN, n = pcall(UnitName, "player")
+        if okN and type(n) == "string" and n ~= "" then
+            playerName = n
+        end
+    end
+    local baseName = string.gsub(rawName, " %(You%)$", "")
+    local isSelfLine = (playerName ~= "" and baseName ~= "" and string.lower(baseName) == string.lower(playerName))
+    if isSelfLine then
+        rawName = playerName .. " (You)"
+    end
+    local hasRealName = (rawName ~= "")
+    local textLower = string.lower(cleanText)
+    local baseNameLower = string.lower(baseName)
+    if self.subtitleEntries == nil then
+        self.subtitleEntries = {}
+    end
+    local now = P.Now()
+    local scopeKey = "npc"
+    if type(line.scope) == "string" and line.scope ~= "" then
+        scopeKey = string.lower(line.scope)
+    end
+    local col = SUBTITLE_SCOPE_COLORS[scopeKey] or SUBTITLE_SCOPE_COLORS.npc
+    local textLen = string.len(cleanText)
+    local duration = 3.0 + (textLen / 18.0)
+    if duration > 12.0 then
+        duration = 12.0
+    end
+    -- Check active rows first: merge/upgrade duplicates in place instead of stacking a second row.
+    for i = 1, table.getn(self.subtitleEntries) do
+        local existing = self.subtitleEntries[i]
+        if type(existing) == "table" and existing.textLower == textLower then
+            local sameGuid = (normGuid ~= "" and existing.guid ~= "" and existing.guid == normGuid)
+            local sameBaseName = (baseNameLower ~= "" and existing.baseNameLower ~= "" and existing.baseNameLower == baseNameLower)
+            local upgradeUnknown = (hasRealName and not existing.hasRealName and existing.guid ~= "") or
+                                   (existing.hasRealName and not hasRealName and normGuid ~= "")
+            if sameGuid or sameBaseName or upgradeUnknown then
+                if hasRealName and not existing.hasRealName then
+                    if existing.guid ~= "" then
+                        self:RememberSpeakerName(existing.guid, rawName)
+                    end
+                    existing.label = rawName
+                    existing.baseNameLower = baseNameLower
+                    existing.muteKey = (isSelfLine and "") or baseName
+                    existing.hasRealName = true
+                end
+                if existing.guid == "" and normGuid ~= "" then
+                    existing.guid = normGuid
+                    if existing.hasRealName and not existing.isSelf then
+                        self:RememberSpeakerName(normGuid, existing.label)
+                    end
+                end
+                existing.col = col
+                existing.shownAt = now
+                existing.expiresAt = now + duration
+                self.lastSubtitleAt = now
+                self.subtitleExpiresAt = now + duration
+                self:RenderSubtitles()
+                return
+            end
+        end
+    end
+    local label = rawName
+    if not hasRealName then
+        if normGuid ~= "" then
+            label = "Speaker " .. string.sub(normGuid, -6)
+        else
+            label = "Voice"
+        end
+    end
+    local dedupeKey = ((baseNameLower ~= "" and baseNameLower) or string.lower(label)) .. "|" .. textLower
+    if self.lastSubtitleKey == dedupeKey and self.lastSubtitleAt > 0 and (now - self.lastSubtitleAt) < 2.5 then
+        return
+    end
+    local muteKey = ""
+    if hasRealName and not isSelfLine then
+        muteKey = baseName
+    elseif normGuid ~= "" and not isSelfLine then
+        muteKey = normGuid
+    end
+    -- Replace previous row from the exact same speaker (by GUID, base name, or self).
+    local speakerId = (isSelfLine and "self") or (normGuid ~= "" and normGuid) or ((baseNameLower ~= "" and baseNameLower) or string.lower(label))
+    for i = table.getn(self.subtitleEntries), 1, -1 do
+        local existing = self.subtitleEntries[i]
+        if type(existing) == "table" then
+            local matchSelf = (isSelfLine and existing.isSelf)
+            local matchGuid = (normGuid ~= "" and existing.guid ~= "" and existing.guid == normGuid)
+            local matchName = (baseNameLower ~= "" and existing.baseNameLower ~= "" and existing.baseNameLower == baseNameLower)
+            if existing.speakerId == speakerId or matchSelf or matchGuid or matchName then
+                table.remove(self.subtitleEntries, i)
+            end
+        end
+    end
+    table.insert(self.subtitleEntries, {
+        guid = normGuid,
+        speakerId = speakerId,
+        baseNameLower = baseNameLower,
+        isSelf = isSelfLine,
+        label = label,
+        text = cleanText,
+        textLower = textLower,
+        dedupeKey = dedupeKey,
+        hasRealName = hasRealName,
+        muteKey = muteKey,
+        col = col,
+        shownAt = now,
+        expiresAt = now + duration,
+    })
+    local maxRows = self.MAX_SUBTITLE_LINES
+    if self.db ~= nil and self.db.multiSubtitlesEnabled == false then
+        maxRows = 1
+    end
+    while table.getn(self.subtitleEntries) > maxRows do
+        table.remove(self.subtitleEntries, 1)
+    end
+    self.lastSubtitleKey = dedupeKey
+    self.lastSubtitleAt = now
+    self.currentSubtitleGuid = normGuid
+    self.currentSubtitleTextLower = textLower
+    self.currentSubtitleSpeaker = muteKey
+    self.subtitleExpiresAt = now + duration
+    self:RenderSubtitles()
+end
+
+function UI:OnChatSubtitleEvent(eventName, msg, sender)
+    if self.db == nil or not self.db.subtitlesEnabled then
+        return
+    end
+    if type(msg) ~= "string" or msg == "" then
+        return
+    end
+    local senderName = ""
+    if type(sender) == "string" then
+        senderName = sender
+    end
+    local playerName = UnitName("player")
+    local isSelf = (type(playerName) == "string" and playerName ~= "" and senderName ~= "" and
+                    string.lower(senderName) == string.lower(playerName))
+    local chScope = subtitleScopeFromEvent(eventName)
+    if isSelf then
+        if not self.db.selfSubtitlesEnabled then
+            return
+        end
+        self:ShowSubtitleForLine(senderName .. " (You)", "", { text = msg, scope = chScope })
+        return
+    end
+    if not self.db.chatSubtitlesEnabled then
+        return
+    end
+    if senderName ~= "" and self:IsSpeakerMuted("", senderName) then
+        return
+    end
+    self:ShowSubtitleForLine(senderName, "", { text = msg, scope = chScope })
+end
+
+function UI:TickSubtitle()
+    if self.subtitleEntries == nil or table.getn(self.subtitleEntries) == 0 then
+        return
+    end
+    local now = P.Now()
+    local removed = false
+    for i = table.getn(self.subtitleEntries), 1, -1 do
+        local entry = self.subtitleEntries[i]
+        if type(entry) ~= "table" or (entry.expiresAt or 0) <= now then
+            table.remove(self.subtitleEntries, i)
+            removed = true
+        end
+    end
+    if removed then
+        self:RenderSubtitles()
+    end
+end
+
+function UI:SkipCurrentLine()
+    local okCancel, resCancel = C.CallBridge2("CancelLine", "scope:all", "user_skip")
+    local okStop, resStop = C.CallBridge1("StopSpeaking", "user_skip")
+    local active = (okCancel and resCancel ~= false and resCancel ~= nil) or
+                   (okStop and resStop ~= false and resStop ~= nil)
+    self:HideSubtitle()
+    if active then
+        self:Chat("Skipped current voice line.")
+    else
+        self:Chat("Cleared subtitle (no active voice bridge playback).")
     end
 end
 
@@ -3873,7 +4919,7 @@ function UI:OnVoiceModeAckReceived(ack)
     self:ApplyEffectiveVoiceMode(effective, reason, false)
     self:DebugChat("VoiceMode ACK requested=" .. tostring(requested) .. " effective=" .. tostring(effective) .. " hideBotChat=" .. (hideEff and "1" or "0") .. " rev=" .. tostring(ackRevision) .. " reason=" .. reason)
     local reqHide = (self.db ~= nil and self.db.hideBotChat == true)
-    local hideApplies = (requested == "both") and (effective == "both")
+    local hideApplies = (effective == "both" or effective == "bots")
     local degraded = (effective ~= requested) or (hideApplies and hideEff ~= reqHide)
     if degraded then
         local noticeSig = tostring(requested) .. "|" .. tostring(effective) .. "|" .. (hideEff and "1" or "0") .. "|" .. reason
@@ -3967,6 +5013,7 @@ function UI:OnTalkerReceived(data)
         name = data.name,
         lastSeen = P.Now(),
     }
+    self:RememberSpeakerName(data.guid, data.name)
     local count = 0
     for _ in pairs(map) do
         count = count + 1
@@ -4004,6 +5051,7 @@ function UI:OnSpeakingReceived(data)
             name = data.name,
             expiresAt = P.Now() + ttlSec,
         }
+        self:RememberSpeakerName(data.guid, data.name)
     else
         map[data.guid] = nil
     end
@@ -4921,6 +5969,8 @@ eventFrame:SetScript("OnEvent", function()
         if UI.panel ~= nil and UI.panel:IsShown() then
             UI:Refresh()
         end
+    elseif CHAT_SUBTITLE_EVENTS[currentEvent] then
+        UI:OnChatSubtitleEvent(currentEvent, a1, a2)
     elseif C.IsNarrationEvent(currentEvent) then
         C.OnNarrationEvent(currentEvent)
         if UI.panel ~= nil and UI.panel:IsShown() then
@@ -4945,6 +5995,18 @@ local REGISTERED_EVENTS = {
     "GOSSIP_CLOSED",
     "QUEST_ACCEPTED",
     "QUEST_TURNED_IN",
+    "CHAT_MSG_SAY",
+    "CHAT_MSG_YELL",
+    "CHAT_MSG_PARTY",
+    "CHAT_MSG_RAID",
+    "CHAT_MSG_RAID_LEADER",
+    "CHAT_MSG_WHISPER",
+    "CHAT_MSG_GUILD",
+    "CHAT_MSG_MONSTER_SAY",
+    "CHAT_MSG_MONSTER_YELL",
+    "CHAT_MSG_MONSTER_PARTY",
+    "CHAT_MSG_MONSTER_WHISPER",
+    "CHAT_MSG_MONSTER_EMOTE",
 }
 
 for i = 1, table.getn(REGISTERED_EVENTS) do
@@ -4961,6 +6023,7 @@ eventFrame:SetScript("OnUpdate", function()
     if UI.voicePrefsPendingSyncAt ~= nil then
         UI:TickVoicePrefsPending()
     end
+    UI:TickSubtitle()
     if UI.speakerUpdateElapsed >= 0.12 then
         local spkElapsed = UI.speakerUpdateElapsed
         UI.speakerUpdateElapsed = 0

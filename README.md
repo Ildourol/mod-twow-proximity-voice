@@ -45,12 +45,14 @@ Full walkthroughs live in [docs/INSTALL.md](docs/INSTALL.md) (human operators) a
    - **Windows:** [scripts/install-verify.ps1](scripts/install-verify.ps1)
    - **Linux:** [scripts/install-verify.sh](scripts/install-verify.sh)
 
-## Client Setup (V1.0 Release)
-1. Download the client package from the [`mod-twow-proximity-voice` V1.0 release](https://github.com/Ildourol/mod-twow-proximity-voice/releases/tag/V1.0).
+## Client Setup (V2.0 / AddOn 0.2.0)
+1. Download the latest client package (`TwowVoice-Client-V2.0.zip` or `V1.0`) from the [`mod-twow-proximity-voice` releases](https://github.com/Ildourol/mod-twow-proximity-voice/releases).
 2. Copy `twow-voice-bridge.dll` into your WoW 1.18.1 root folder and add `twow-voice-bridge.dll` to `dlls.txt`.
 3. Copy `Interface/AddOns/TwowVoice` into your WoW `Interface/AddOns/` folder.
 
-*(Optional)* For bot/NPC TTS & STT server workers, see the [`mod-twow-voice-integration` V1.0 release](https://github.com/Ildourol/mod-twow-voice-integration/releases/tag/V1.0): Windows x64 uses `TwowVoice-Server-Workers-V1.0.zip`, Linux ARM64/x64 use `TwowVoice-Server-Workers-V1.0-linux-arm64.tar.gz` / `TwowVoice-Server-Workers-V1.0-linux-x64.tar.gz` (or build from [`Ildourol/twow-voice-workers`](https://github.com/Ildourol/twow-voice-workers)) — see `mod-twow-voice-integration/docs/LINUX_WORKERS.md`.
+**New in AddOn `0.2.0`:** stacked multi-speaker subtitles (up to 4 simultaneous speakers, default ON, `/twv multisubtitles on|off|toggle`), normal-looking local `/say` & `/party` speech echo, live NPC speaker name resolution + duplicate suppression, built-in English Piper voice cycle list, WoW 1.12 `stickyType` auto-follow `/party` fix, and instant `VOICE_MODE` / `Hide bot chat` server sync.
+
+*(Optional)* For bot/NPC **Piper/VITS** TTS & Whisper STT server workers, use the **`V2.0` release** on [`Ildourol/twow-voice-workers`](https://github.com/Ildourol/twow-voice-workers/releases/tag/V2.0) (Linux ARM64, Linux x64, Windows x64) and follow `mod-twow-voice-integration/docs/EXTERNAL_VITS_VOICES.md` (`V1.0` is kept only as a legacy PocketTTS fallback).
 
 ## Key Configuration
 | Key | Default | Description |

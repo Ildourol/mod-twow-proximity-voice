@@ -19,4 +19,9 @@
             TwowVoiceUI:ToggleMute();
         end
     </Binding>
+    <Binding name="TWOWVOICE_SKIP_LINE">
+        if TwowVoiceUI ~= nil and TwowVoiceUI.SkipCurrentLine ~= nil then
+            TwowVoiceUI:SkipCurrentLine();
+        end
+    </Binding>
 </Bindings>
