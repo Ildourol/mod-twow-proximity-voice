@@ -207,7 +207,7 @@ P.clockFn = nil
 local CALLBACK_NAMES = {
     "onCaps", "onLine", "onCancel", "onCmdAck", "onConfirmPrompt", "onPromptExpired",
     "onStateChange", "onTicketCap", "onSttResult", "onVoiceModeAck", "onVoicePrefsAck",
-    "onSttLangAck", "onPartyVoiceAck", "onSelfVoiceAck", "onProxHumanAck", "onSpatial", "onSpatialDrop", "onTalker", "onSpeaking",
+    "onSttLangAck", "onPartyVoiceAck", "onSelfVoiceAck", "onProxHumanAck", "onVoiceProfileAck", "onSpatial", "onSpatialDrop", "onTalker", "onSpeaking",
 }
 
 function P.NewState()
@@ -1566,6 +1566,31 @@ local function handleProxHumanAck(parts)
     return true, "prox_human_ack"
 end
 
+local function handleVoiceProfileAck(parts)
+    -- V1|VOICE_PROFILE_ACK|<auto|vits:model_id:sid>
+    if P.state.protocolMismatch then
+        bump("protocolMismatch")
+        return false, "protocol_mismatch"
+    end
+    if table.getn(parts) ~= 3 then
+        bump("badFormat")
+        return false, "bad_format"
+    end
+    local effective = string.lower(tostring(parts[3] or "auto"))
+    if effective == "" then
+        effective = "auto"
+    end
+    local ack = {
+        effective = effective,
+        receivedAt = P.Now(),
+    }
+    P.state.lastVoiceProfileAck = ack
+    bump("handled")
+    invoke("onVoiceProfileAck", ack, nil)
+    invoke("onStateChange", "voice_profile_ack", ack)
+    return true, "voice_profile_ack"
+end
+
 local function handleSpatial(parts)
     -- V1|SPATIAL|<routeIdHex>|<distYd>|<bearingRad>
     if P.state.protocolMismatch then
@@ -1915,6 +1940,8 @@ local function dispatchFrame(message, meta, reassembled)
         return handleSelfVoiceAck(parts)
     elseif msgType == "PROX_HUMAN_ACK" then
         return handleProxHumanAck(parts)
+    elseif msgType == "VOICE_PROFILE_ACK" then
+        return handleVoiceProfileAck(parts)
     elseif msgType == "SPATIAL" then
         return handleSpatial(parts)
     elseif msgType == "SPATIAL_DROP" then
@@ -2323,6 +2350,32 @@ end
 
 function P.SendProxHuman(enabled)
     local frame = P.BuildProxHuman(enabled)
+    if frame == nil then
+        return false, "build_failed"
+    end
+    return P.SendFrame(frame)
+end
+
+function P.BuildVoiceProfile(key)
+    local token = string.lower(tostring(key or "auto"))
+    if token == "" then
+        token = "auto"
+    end
+    if string.len(token) > 64 then
+        return nil
+    end
+    if string.find(token, "[^a-z0-9_%-:]") ~= nil then
+        return nil
+    end
+    local frame = "V1|VOICE_PROFILE|" .. token
+    if not P.ValidateOutboundFrame(frame) then
+        return nil
+    end
+    return frame
+end
+
+function P.SendVoiceProfile(key)
+    local frame = P.BuildVoiceProfile(key)
     if frame == nil then
         return false, "build_failed"
     end

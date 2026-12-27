@@ -3329,12 +3329,19 @@ end
 function UI:SetProfile(key)
     local nextKey = string.lower(tostring(key or ""))
     if not isSafeProfileKey(nextKey) then
-        self:Chat("Invalid voice profile key. Use 'auto' or '<slotId>:<variant>' (max 32 chars).")
+        self:Chat("Invalid voice profile key. Use 'auto' or a Piper voice name like 'human_male' (max 32 chars).")
         return false
     end
     self.db.voiceProfile = nextKey
     C.CallBridge1("SetProfile", nextKey)
-    self:Chat("Voice profile set to " .. nextKey .. ".")
+    if P ~= nil and P.SendVoiceProfile ~= nil then
+        P.SendVoiceProfile(nextKey)
+    end
+    if nextKey == "auto" then
+        self:Chat("Voice profile set to auto (by race & gender).")
+    else
+        self:Chat("Voice profile forced to " .. nextKey .. " (click Next to change, or select auto).")
+    end
     self:Refresh()
     return true
 end
@@ -5704,6 +5711,24 @@ function UI:SetSelfVoiceEnabled(enabled)
     return true
 end
 
+function UI:OnVoiceProfileAckReceived(ack)
+    if type(ack) ~= "table" then
+        return
+    end
+    self.serverVoiceProfile = ack.effective or "auto"
+    if self.db == nil then
+        self:InitDB()
+    end
+    if not self.voiceProfileSentOnLogin then
+        self.voiceProfileSentOnLogin = true
+        local saved = string.lower(tostring(self.db.voiceProfile or "auto"))
+        if saved ~= "auto" and isSafeProfileKey(saved) and ack.effective == "auto" then
+            P.SendVoiceProfile(saved)
+        end
+    end
+    self:Refresh()
+end
+
 function UI:OnProxHumanAckReceived(ack)
     if type(ack) ~= "table" then
         return
@@ -5892,6 +5917,9 @@ function UI:OnAddonLoaded()
         end,
         onProxHumanAck = function(ack)
             UI:OnProxHumanAckReceived(ack)
+        end,
+        onVoiceProfileAck = function(ack)
+            UI:OnVoiceProfileAckReceived(ack)
         end,
         onSpatial = function(spatial)
             UI:OnSpatialReceived(spatial)
